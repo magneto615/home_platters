@@ -57,9 +57,9 @@ export function autoReplyHtml(text, subject) {
     <table role="presentation" class="hpp-card" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#FFFFFF;border:1px solid #E8E3DD;border-radius:6px;">
       <tr><td align="center" style="padding:34px 28px 10px;">
         <a href="${SITE}">
-          <img class="hpp-logo-light" src="${SITE}/images/email-logo.png" width="230" alt="Home Painted Platters" style="display:block;width:230px;max-width:70%;height:auto;border:0;">
+          <img class="hpp-logo-light" src="${SITE}/images/email-logo-v2.png" width="230" alt="Home Painted Platters" style="display:block;width:230px;max-width:70%;height:auto;border:0;">
           <!--[if !mso]><!-->
-          <img class="hpp-logo-dark" src="${SITE}/images/email-logo-dark.png" width="230" alt="Home Painted Platters" style="display:none;max-height:0;overflow:hidden;width:230px;max-width:70%;height:auto;border:0;">
+          <img class="hpp-logo-dark" src="${SITE}/images/email-logo-dark-v2.png" width="230" alt="Home Painted Platters" style="display:none;max-height:0;overflow:hidden;width:230px;max-width:70%;height:auto;border:0;">
           <!--<![endif]-->
         </a>
       </td></tr>
@@ -71,8 +71,8 @@ export function autoReplyHtml(text, subject) {
       </td></tr>
       <tr><td align="center" style="padding:4px 36px 34px;">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-          <td class="hpp-btn" style="background:#2B2B2B;border-radius:2px;">
-            <a href="${SITE}/#gallery" style="display:inline-block;padding:13px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#F8F6F3;text-decoration:none;">See our work</a>
+          <td class="hpp-btn" style="background:#C9A56D;border-radius:2px;">
+            <a href="${SITE}/#gallery" style="display:inline-block;padding:13px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:#1A1917;text-decoration:none;">See our work</a>
           </td>
         </tr></table>
       </td></tr>
