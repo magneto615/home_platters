@@ -216,6 +216,10 @@
           <div class="srow-name">Team</div>
           <div class="srow-sub">Who can sign in to this app · invite or remove people</div>
         </div></div>
+        <div class="srow"><div class="srow-main" data-password>
+          <div class="srow-name">Change my password</div>
+          <div class="srow-sub">For the account you're signed in with</div>
+        </div></div>
         <div class="srow" id="push-setting"></div>
       </div>`;
     if (window.HPP_PUSH) window.HPP_PUSH.fillRow($("push-setting"));
@@ -401,6 +405,20 @@
     catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = btn.dataset.resend ? "Resend" : "Send invite"; } }
   }
 
+  // ---------- change password ----------
+  function renderPassword() {
+    view().innerHTML = `
+      <form class="detail" id="password-form" autocomplete="on">
+        <h2>Change my password</h2>
+        <div class="section">
+          <label class="field"><span>New password (8+ characters)</span><input class="input" name="pw1" type="password" minlength="8" autocomplete="new-password" required></label>
+          <label class="field"><span>Type it again</span><input class="input" name="pw2" type="password" minlength="8" autocomplete="new-password" required></label>
+        </div>
+        <div class="form-actions"><button class="btn" type="submit">Save password</button></div>
+      </form>`;
+    window.scrollTo(0, 0);
+  }
+
   // ---------- routing ----------
   async function render(hash) {
     if (!data) view().innerHTML = `<div class="empty"><div>Loading…</div></div>`;
@@ -414,6 +432,7 @@
     if (m) renderForm(m[1], decodeURIComponent(m[2]));
     else if (hash === "#/site/settings") renderForm("settings", "1");
     else if (hash === "#/site/team") renderTeam();
+    else if (hash === "#/site/password") renderPassword();
     else renderOverview();
   }
 
@@ -423,6 +442,7 @@
     if (!inSite()) return;
     const t = e.target;
     if (t.closest("[data-team]")) { location.hash = "#/site/team"; return; }
+    if (t.closest("[data-password]")) { location.hash = "#/site/password"; return; }
     const rs = t.closest("[data-resend]");
     if (rs) { invite(rs.dataset.resend, rs); return; }
     const rm = t.closest("[data-remove-user]");
@@ -455,8 +475,17 @@
       renderOverview();
     } catch (err) { console.error(err); so.checked = !so.checked; toast("Couldn't save. Try again."); }
   });
-  view().addEventListener("submit", (e) => {
+  view().addEventListener("submit", async (e) => {
     if (!inSite()) return;
+    if (e.target.id === "password-form") {
+      e.preventDefault();
+      const f = e.target;
+      if (f.pw1.value !== f.pw2.value) { toast("The passwords don't match"); return; }
+      const btn = f.querySelector("button"); btn.disabled = true;
+      try { await api.setPassword(f.pw1.value); toast("Password changed"); location.hash = "#/site"; }
+      catch (err) { toast(err?.message || "Couldn't change the password"); btn.disabled = false; }
+      return;
+    }
     if (e.target.id === "invite-form") {
       e.preventDefault();
       invite(e.target.email.value.trim(), e.target.querySelector("button"));

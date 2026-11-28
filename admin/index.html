@@ -165,6 +165,7 @@
   <form id="setpw-form" class="hidden">
     <img src="/images/logo.png" alt="Home Painted Platters">
     <h1>Choose a password</h1>
+    <p id="setpw-for" class="err" style="color:var(--muted)"></p>
     <input class="input" id="pw1" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required>
     <input class="input" id="pw2" type="password" placeholder="Type it again" autocomplete="new-password" minlength="8" required>
     <div class="err" id="setpw-err" role="alert"></div>
@@ -255,6 +256,11 @@
   // ---------- data layer ----------
   // Invite / password-reset links arrive as #access_token=...&type=invite|recovery
   const AUTH_LINK = new URLSearchParams(location.hash.slice(1)).get("type");
+  // Preview-safe links: /admin/?token_hash=...&type=invite|recovery (the code is only used when "Save password" is tapped)
+  const QS = new URLSearchParams(location.search);
+  const TOKEN_HASH = QS.get("token_hash");
+  const TOKEN_TYPE = QS.get("type") === "invite" ? "invite" : "recovery";
+  const LINK_ERROR = new URLSearchParams(location.hash.slice(1)).get("error_description");
   const cfg = window.HPP_CONFIG || {};
   const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey;
   let api;
@@ -272,6 +278,10 @@
       async signOut() { await sb.auth.signOut(); },
       async resetPassword(email) {
         const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/admin/" });
+        if (error) throw error;
+      },
+      async verifyLink(token_hash, type) {
+        const { error } = await sb.auth.verifyOtp({ token_hash, type });
         if (error) throw error;
       },
       async setPassword(password) {
@@ -381,7 +391,7 @@
     api = {
       async session() { return { demo: true }; },
       async signIn() {}, async signOut() { location.reload(); },
-      async resetPassword() {}, async setPassword() {},
+      async resetPassword() {}, async setPassword() {}, async verifyLink() {},
       async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
       async siteList(table) { return (demoSite[table] || []).map((r) => ({ ...r })); },
       async siteSave(table, row) {
@@ -671,11 +681,19 @@
     catch { $("login-err").textContent = "Couldn't send the email. Try again in a minute."; }
   });
 
+  let linkVerified = false;
   $("setpw-form").addEventListener("submit", async (e) => {
     e.preventDefault(); $("setpw-err").textContent = "";
     if ($("pw1").value !== $("pw2").value) { $("setpw-err").textContent = "The passwords don't match."; return; }
     const btn = e.target.querySelector("button"); btn.disabled = true;
-    try { await api.setPassword($("pw1").value); history.replaceState(null, "", "/admin/"); toast("Password saved"); showApp(); }
+    try {
+      if (TOKEN_HASH && !linkVerified) {
+        try { await api.verifyLink(TOKEN_HASH, TOKEN_TYPE); linkVerified = true; }
+        catch { throw new Error("This link has expired or was already used. Ask for a new one, or use “Forgot password?” on the sign-in screen."); }
+      }
+      await api.setPassword($("pw1").value);
+      history.replaceState(null, "", "/admin/"); toast("Password saved"); showApp();
+    }
     catch (err) { $("setpw-err").textContent = err?.message || "Couldn't save the password."; }
     finally { btn.disabled = false; }
   });
@@ -685,7 +703,16 @@
   (async () => {
     if (DEMO) $("demo-banner").classList.remove("hidden");
     api.onChange(() => load(true));
+    if (TOKEN_HASH) { showLogin(true); return; }
     const session = await api.session();
+    if (LINK_ERROR && !session) {
+      history.replaceState(null, "", "/admin/");
+      showLogin();
+      $("login-err").textContent = /expired|invalid/i.test(LINK_ERROR)
+        ? "That link has expired or was already used. Use “Forgot password?” below to get a new one."
+        : LINK_ERROR;
+      return;
+    }
     if (session && (AUTH_LINK === "invite" || AUTH_LINK === "recovery")) showLogin(true);
     else if (session) { if (/access_token=/.test(location.hash)) history.replaceState(null, "", "/admin/"); showApp(); }
     else showLogin();
