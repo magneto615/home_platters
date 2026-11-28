@@ -88,11 +88,14 @@
   .swipe.full .act-read { flex-basis: 0; padding: 0; }
   .swipe.full .act-archive { justify-content: center; }
   .swipe.leaving { transition: height .26s ease, margin .26s ease, opacity .26s ease; }
-  .snackbar { position: fixed; left: 16px; right: 16px; max-width: 520px; margin: 0 auto; bottom: calc(var(--safe-b) + 72px); z-index: 30;
-    background: var(--ink); color: var(--cream); border-radius: 14px; padding: 12px 8px 12px 16px; display: flex; align-items: center;
+  /* sits above the dock, left of the + button; fully hidden when not showing */
+  .snackbar { position: fixed; left: 16px; right: 88px; max-width: 460px; bottom: calc(var(--safe-b) + 80px); z-index: 30;
+    background: var(--ink); color: var(--cream); border-radius: 14px; padding: 8px 6px 8px 16px; min-height: 52px; display: flex; align-items: center;
     justify-content: space-between; gap: 12px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.2);
-    transform: translateY(140%); transition: transform .3s cubic-bezier(.2,.8,.2,1); }
-  .snackbar.show { transform: translateY(0); }
+    opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(12px);
+    transition: opacity .2s ease, transform .25s cubic-bezier(.2,.8,.2,1), visibility 0s linear .25s; }
+  .snackbar.show { opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0);
+    transition: opacity .2s ease, transform .25s cubic-bezier(.2,.8,.2,1), visibility 0s; }
   .snackbar button { border: 0; background: none; color: #E9C98F; font-weight: 600; font-size: 14px; letter-spacing: .04em;
     text-transform: uppercase; padding: 8px 12px; cursor: pointer; }
   .dot { width: 9px; height: 9px; border-radius: 5px; background: var(--st-new); margin-top: 7px; flex: none; }
