@@ -1,7 +1,7 @@
 // Network-first: always try for the latest version, fall back to the
 // cached app shell when offline. Data requests are never cached.
-const CACHE = "hpp-admin-v4";
-const SHELL = ["/admin/", "/admin/config.js", "/admin/site-admin.js", "/admin/vendor/supabase-2.45.4/supabase.js",
+const CACHE = "hpp-admin-v5";
+const SHELL = ["/admin/", "/admin/config.js", "/admin/site-admin.js", "/admin/push.js", "/admin/vendor/supabase-2.45.4/supabase.js",
   "/admin/manifest.webmanifest", "/images/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -28,4 +28,30 @@ self.addEventListener("fetch", (e) => {
       })
       .catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
+});
+
+// ---------- push notifications ----------
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  const jobs = [self.registration.showNotification(d.title || "New inquiry", {
+    body: d.body || "",
+    icon: "/images/icon-192.png",
+    badge: "/images/icon-192.png",
+    tag: d.tag || "inquiry",
+    data: { url: d.url || "/admin/" },
+  })];
+  if (typeof d.badge === "number" && self.navigator.setAppBadge) jobs.push(self.navigator.setAppBadge(d.badge).catch(() => {}));
+  e.waitUntil(Promise.all(jobs));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "/admin/", self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) {
+      if (c.url.includes("/admin/")) return c.focus().then((w) => (w && w.navigate ? w.navigate(url) : w)).catch(() => self.clients.openWindow(url));
+    }
+    return self.clients.openWindow(url);
+  }));
 });

@@ -212,7 +212,9 @@
           <div class="srow-name">Announcement, lead time &amp; main photo</div>
           <div class="srow-sub">${s.banner_text ? "Banner: " + esc(s.banner_text) : "No banner"} · ${esc(s.lead_time || "")}</div>
         </div></div>
+        <div class="srow" id="push-setting"></div>
       </div>`;
+    if (window.HPP_PUSH) window.HPP_PUSH.fillRow($("push-setting"));
   }
 
   // ---------- edit forms ----------

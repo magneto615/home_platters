@@ -186,6 +186,7 @@
       <div class="tabs" id="tabs" role="tablist"></div>
     </div>
   </header>
+  <div id="push-card"></div>
   <main id="view"></main>
   <button class="fab" id="add" aria-label="Add order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <nav class="tabbar" aria-label="Sections">
@@ -303,6 +304,14 @@
         const m = (url || "").match(/\/storage\/v1\/object\/public\/site-images\/(.+)$/);
         if (m) await sb.storage.from("site-images").remove([decodeURIComponent(m[1])]);
       },
+      async savePush(sub) {
+        const { error } = await sb.from("push_subscriptions").upsert(sub, { onConflict: "endpoint" });
+        if (error) throw error;
+      },
+      async deletePush(endpoint) {
+        const { error } = await sb.from("push_subscriptions").delete().eq("endpoint", endpoint);
+        if (error) throw error;
+      },
       async photoUrls(paths) {
         const { data, error } = await sb.storage.from("inquiry-photos").createSignedUrls(paths, 3600);
         if (error) throw error;
@@ -374,6 +383,7 @@
       async siteDelete(table, id) { demoSite[table] = demoSite[table].filter((r) => r.id !== id); },
       async uploadSiteImage(blob) { return URL.createObjectURL(blob); },
       async deleteSiteImage() {},
+      async savePush() {}, async deletePush() {},
       async list() { return rows.map((r) => ({ ...r })); },
       async update(id, patch) { rows = rows.map((r) => r.id === id ? { ...r, ...patch } : r); return rows.find((r) => r.id === id); },
       async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
@@ -672,5 +682,6 @@
 })();
 </script>
 <script src="/admin/site-admin.js"></script>
+<script src="/admin/push.js"></script>
 </body>
 </html>
