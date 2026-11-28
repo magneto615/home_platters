@@ -92,7 +92,9 @@ repository or in any page.
 
 **Email in orders (Gmail)** — Edit Website → General → **Email & auto-reply**: connect
 order@homepaintedplatters.com (Google sign-in, read + send only), turn the automatic "inquiry received"
-email on/off and edit its wording. The Gmail connection is stored only in the private `gmail_auth` table.
+email on/off and edit its wording, and choose who gets the "New order inquiry" alert emails (sent from
+order@ for every new website inquiry; replying answers the customer). Basin only keeps a backup copy of
+each submission: its emails and pages aren't used. The Gmail connection is stored only in the private `gmail_auth` table.
 To cut access instantly: Disconnect in the app, or remove "Home Painted Platters Orders" at
 myaccount.google.com → Security → Third-party apps (signed in as order@).
 

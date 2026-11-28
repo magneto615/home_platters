@@ -570,6 +570,12 @@
             : `<button type="button" class="btn" data-gmail-connect>Connect Gmail</button>`}</div>` : ""}
         </div>
 
+        <div class="section-title">"New order inquiry" alert emails</div>
+        <div class="section">
+          ${toggle("Email an alert for each new inquiry", st.connected ? "Sent from " + (st.email || "order@") + " with the details and a link to the order. Replying answers the customer." : "Connect Gmail first", "alert_enabled", s.alert_enabled !== false, "green")}
+          ${field("Send alerts to", "alert_emails", s.alert_emails, { placeholder: "order@homepaintedplatters.com", hint: "separate several with commas" })}
+        </div>
+
         <div class="section-title">Automatic "inquiry received" email</div>
         <div class="section">
           ${toggle("Send automatically", st.connected ? "Emails each new website inquiry right away, from " + (st.email || "order@") : "Connect Gmail first", "auto_reply_enabled", !!s.auto_reply_enabled, "green")}
@@ -681,7 +687,11 @@
       if (!f.auto_reply_subject.value.trim() || !f.auto_reply_body.value.trim()) { toast("Subject and message can't be empty"); return; }
       btn.disabled = true;
       try {
+        const alerts = f.alert_emails.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+        const bad = alerts.find((x) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
+        if (bad) { toast(`"${bad}" doesn't look like an email address`); btn.disabled = false; return; }
         await save("site_settings", { id: 1, auto_reply_enabled: on, email_from_name: f.email_from_name.value.trim() || "Home Painted Platters",
+          alert_enabled: !!f.querySelector('[name="alert_enabled"]')?.checked, alert_emails: alerts.join(", ") || "order@homepaintedplatters.com",
           auto_reply_subject: f.auto_reply_subject.value.trim(), auto_reply_body: f.auto_reply_body.value.replace(/\s+$/, "") }, on ? "Saved. Auto-reply is on" : "Saved");
         location.hash = "#/site";
       } catch (err) { toast("Couldn't save. Try again."); btn.disabled = false; }

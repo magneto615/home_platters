@@ -73,3 +73,7 @@ select cron.schedule('gmail-sync', '*/3 * * * *', $cron$
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', 'PUSH_SECRET_HERE')
   );
 $cron$);
+
+-- "New order inquiry" alert emails sent by the app (replaces Basin's notification emails)
+alter table public.site_settings add column if not exists alert_enabled boolean not null default true;
+alter table public.site_settings add column if not exists alert_emails text not null default 'order@homepaintedplatters.com';

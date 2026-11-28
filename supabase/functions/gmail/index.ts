@@ -45,6 +45,7 @@ function isTestAccountEmail(m: Record<string, any>) {
   const h = (name: string) =>
     (m.payload?.headers ?? []).find((x: Record<string, string>) => x.name.toLowerCase() === name.toLowerCase())?.value ?? "";
   if (FORM_SENDERS.test(h("From"))) return exact.test(h("Reply-To"));   // only the test account's own form submissions
+  if (h("X-HPP-Alert")) return exact.test(h("Reply-To"));               // the app's alerts: only about the test account's own inquiry
   return ["From", "To", "Cc"].some((n) => exact.test(h(n)));
 }
 
@@ -153,6 +154,7 @@ function parseMessage(m: Dict, me: string) {
     text, hasQuoted: !!quoted,
     attachments: out.attachments,
     outgoing: from.email === me.toLowerCase(),
+    isAlert: !!header(m, "X-HPP-Alert"),
   };
 }
 
@@ -165,7 +167,7 @@ async function conversation(token: string, me: string, email: string, mentions =
   return msgs.map((m) => parseMessage(m, me))
     // website-form notifications (Basin) repeat the order details and are mostly layout, so
     // they're left out of conversations (the "mentions" search used for imports keeps them)
-    .filter((m) => mentions || !FORM_SENDERS.test(m.from.email))
+    .filter((m) => mentions || (!FORM_SENDERS.test(m.from.email) && !m.isAlert))   // app alerts are for the team, not the conversation
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -173,7 +175,7 @@ async function conversation(token: string, me: string, email: string, mentions =
 const encWord = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(s)))}?=`;
 function bytesToB64(bytes: Uint8Array) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }
 
-async function sendMail(token: string, opts: { fromName: string; fromEmail: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string }) {
+async function sendMail(token: string, opts: { fromName: string; fromEmail: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string; replyTo?: string; alert?: boolean }) {
   const lines = [
     `From: ${encWord(opts.fromName)} <${opts.fromEmail}>`,
     `To: ${opts.to}`,
@@ -183,6 +185,8 @@ async function sendMail(token: string, opts: { fromName: string; fromEmail: stri
     "Content-Transfer-Encoding: base64",
   ];
   if (opts.inReplyTo) lines.push(`In-Reply-To: ${opts.inReplyTo}`, `References: ${opts.inReplyTo}`);
+  if (opts.replyTo) lines.push(`Reply-To: ${opts.replyTo}`);
+  if (opts.alert) lines.push("X-HPP-Alert: new-inquiry");   // marks the app's own alert emails
   const body = bytesToB64(new TextEncoder().encode(opts.body)).replace(/.{76}/g, "$&\r\n");
   const raw = bytesToB64(new TextEncoder().encode(lines.join("\r\n") + "\r\n\r\n" + body))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -267,6 +271,37 @@ async function sync() {
   return { checked: added.size, matched };
 }
 
+// "New order inquiry" email to the team (replaces Basin's notification emails).
+// Reply-To is the customer, so hitting Reply in Gmail answers them directly.
+async function newInquiryAlert(inquiryId: string) {
+  const s = await settings();
+  if (s.alert_enabled === false) return { skipped: "alerts off" };
+  const to = String(s.alert_emails ?? "").split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
+  if (!to.length) return { skipped: "no recipients" };
+  const auth = await getAuth();
+  if (!auth) return { skipped: "not connected" };
+  await new Promise((r) => setTimeout(r, 6000));   // give the website a moment to finish uploading photos
+  const { data: inq } = await admin.from("inquiries").select("*").eq("id", inquiryId).maybeSingle();
+  if (!inq || inq.status !== "new" || inq.source !== "website" || inq.raw?.imported) return { skipped: "not eligible" };
+  const photos = Array.isArray(inq.photos) ? inq.photos.length : 0;
+  const line = (k: string, v: unknown) => (v ? `${k}: ${v}\n` : "");
+  const text =
+    `New order inquiry from the website\n\n` +
+    line("Name", inq.name) + line("Email", inq.email) + line("Phone", inq.phone) + line("Address", inq.address) +
+    line("Platter", PLATTERS[inq.platter] ?? inq.platter) + line("Stand", inq.stand) +
+    `Photos: ${photos ? `${photos} (view them in the app)` : "none"}\n` +
+    (inq.message ? `\nMessage:\n${inq.message}\n` : "") +
+    `\nOpen this order in the app:\n${APP_URL}#/o/${encodeURIComponent(inq.id)}\n\n` +
+    `Reply to this email to answer ${niceFirstName(inq.name)} directly.`;
+  const token = await accessToken(auth);
+  await sendMail(token, {
+    fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: to.join(", "),
+    subject: `New order inquiry – ${(inq.name ?? "").trim() || inq.email}`, body: text,
+    replyTo: inq.email || undefined, alert: true,
+  });
+  return { sent: to.length };
+}
+
 async function autoReply(inquiryId: string) {
   const s = await settings();
   if (!s.auto_reply_enabled) return { skipped: "auto-reply off" };
@@ -327,7 +362,13 @@ Deno.serve(async (req) => {
     if (!INTERNAL_SECRET || req.headers.get("x-push-secret") !== INTERNAL_SECRET) return new Response("forbidden", { status: 403 });
     const body = await req.json().catch(() => ({}));
     try {
-      const out = body.action === "autoreply" ? await autoReply(body.id) : await sync();
+      // "autoreply" is what the new-inquiry trigger sends: alert email to the team + auto-reply to the customer
+      let out: unknown;
+      if (body.action === "autoreply") {
+        const alert = await newInquiryAlert(body.id).catch((e) => ({ alert_error: (e as Error).message }));
+        const reply = await autoReply(body.id);
+        out = { alert, reply };
+      } else out = await sync();
       return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
     } catch (e) {
       console.error(e);
@@ -428,7 +469,7 @@ Deno.serve(async (req) => {
         } while (pageToken && ids.length < 1000);
         let trashed = 0, skipped = 0;
         for (const id of ids) {
-          const m = await gmail(token, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Reply-To`);
+          const m = await gmail(token, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Reply-To&metadataHeaders=X-HPP-Alert`);
           if (!isTestAccountEmail(m)) { skipped++; continue; }   // double-check before touching anything
           try { await gmail(token, `messages/${id}/trash`, { method: "POST" }); trashed++; }
           catch (e) {
