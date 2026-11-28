@@ -570,6 +570,22 @@
             : `<button type="button" class="btn" data-gmail-connect>Connect Gmail</button>`}</div>` : ""}
         </div>
 
+        <div class="section-title">Backups</div>
+        <div class="section">
+          <div class="srow"><div class="srow-main" style="cursor:default">
+            <div class="srow-name">Weekly backup email</div>
+            <div class="srow-sub">Every Monday morning, all orders and website content are emailed to ${esc(st.email || "order@")} as a spreadsheet and a full backup file.</div>
+          </div></div>
+          ${st.connected ? `<div class="srow"><button type="button" class="btn-lite" data-backup-now>Email a backup now</button></div>` : ""}
+          <div class="srow"><div class="srow-main" style="cursor:default">
+            <div class="srow-name">Google Sheet copy</div>
+            <div class="srow-sub">${st.sheet_url ? "Every new inquiry is also added as a row." : "Keeps a copy of every inquiry in a Google Sheet in " + esc(st.email || "order@") + "'s Google Drive."}</div>
+          </div></div>
+          ${st.connected ? `<div class="srow">${st.sheet_url
+            ? `<a class="btn-lite" href="${esc(st.sheet_url)}" target="_blank" rel="noopener">Open the sheet</a>`
+            : `<button type="button" class="btn-lite" data-sheet-setup>Create the sheet</button>`}</div>` : ""}
+        </div>
+
         <div class="section-title">"New order inquiry" alert emails</div>
         <div class="section">
           ${toggle("Email an alert for each new inquiry", st.connected ? "Sent from " + (st.email || "order@") + " with the details and a link to the order. Replying answers the customer." : "Connect Gmail first", "alert_enabled", s.alert_enabled !== false, "green")}
@@ -624,6 +640,18 @@
     if (t.closest("[data-gmail-disconnect]")) {
       if (!confirm("Disconnect Gmail? Emails will stop showing in orders and the auto-reply will stop until you reconnect.")) return;
       try { await api.gmail({ action: "disconnect" }); toast("Gmail disconnected"); renderEmail(); } catch (err) { toast(err.message); }
+      return;
+    }
+    if (t.closest("[data-backup-now]")) {
+      const b = t.closest("button"); b.disabled = true; b.textContent = "Sending…";
+      try { const r = await api.gmail({ action: "backup_now" }); toast(`Backup emailed to ${r.to}`); }
+      catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = "Email a backup now"; }
+      return;
+    }
+    if (t.closest("[data-sheet-setup]")) {
+      const b = t.closest("button"); b.disabled = true; b.textContent = "Creating…";
+      try { await api.gmail({ action: "sheet_setup" }); toast("Sheet created with all your orders"); renderEmail(); }
+      catch (err) { toast(err.message); b.disabled = false; b.textContent = "Create the sheet"; }
       return;
     }
     if (t.closest("[data-autoreply-test]")) {

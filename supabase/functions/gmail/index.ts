@@ -25,6 +25,7 @@ const SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/gmail.modify",   // only used to move the test address's emails to Trash
+  "https://www.googleapis.com/auth/drive.file",     // only files this app creates (the inquiries Google Sheet)
 ].join(" ");
 // The ONLY address whose emails may be moved to Trash (testing). Enforced here, on the server.
 const TEST_EMAIL = "chris.diamantes@gmail.com";
@@ -319,6 +320,120 @@ async function autoReply(inquiryId: string) {
   return { sent: true };
 }
 
+// ---------- Google Sheet copy of every inquiry ----------
+const SHEET_TAB = "Inquiries";
+const SHEET_HEADER = ["Received", "Name", "Email", "Phone", "Address", "Platter", "Stand", "Message", "Photos", "Open in app", "Order ID"];
+
+async function sheets(token: string, path: string, init: RequestInit = {}) {
+  const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets${path}`, {
+    ...init, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = String(j?.error?.message ?? `Sheets error ${res.status}`);
+    const friendly = /has not been used|is disabled|SERVICE_DISABLED/i.test(msg) ? "Turn on the Google Sheets API in Google Cloud, then try again."
+      : res.status === 403 ? "Google Sheets needs permission: tap Reconnect on the Email page." : msg;
+    throw new Error(friendly);
+  }
+  return j;
+}
+
+function sheetRow(inq: Dict) {
+  return [
+    new Date(inq.created_at).toLocaleString("en-US", { timeZone: "America/New_York" }),
+    inq.name ?? "", inq.email ?? "", inq.phone ?? "", inq.address ?? "",
+    PLATTERS[inq.platter] ?? inq.platter ?? "", inq.stand ?? "", inq.message ?? "",
+    Array.isArray(inq.photos) ? inq.photos.length : 0,
+    `${APP_URL}#/o/${encodeURIComponent(inq.id)}`, inq.id,
+  ];
+}
+
+// Creates the sheet the first time (with every existing order), then returns its id.
+async function ensureSheet(token: string, auth: Dict): Promise<string> {
+  if (auth.sheet_id) return auth.sheet_id;
+  const created = await sheets(token, "", {
+    method: "POST",
+    body: JSON.stringify({
+      properties: { title: "Home Painted Platters – Inquiries" },
+      sheets: [{ properties: { title: SHEET_TAB, gridProperties: { frozenRowCount: 1 } } }],
+    }),
+  });
+  const id = created.spreadsheetId as string;
+  const { data: all } = await admin.from("inquiries").select("*").order("created_at", { ascending: true });
+  await sheets(token, `/${id}/values/${SHEET_TAB}!A1:append?valueInputOption=RAW`, {
+    method: "POST", body: JSON.stringify({ values: [SHEET_HEADER, ...(all ?? []).map(sheetRow)] }),
+  });
+  await admin.from("gmail_auth").update({ sheet_id: id }).eq("id", 1);
+  auth.sheet_id = id;
+  return id;
+}
+
+async function addToSheet(inquiryId: string) {
+  const auth = await getAuth();
+  if (!auth) return { skipped: "not connected" };
+  const { data: inq } = await admin.from("inquiries").select("*").eq("id", inquiryId).maybeSingle();
+  if (!inq || inq.raw?.imported) return { skipped: "not eligible" };
+  const token = await accessToken(auth);
+  const had = !!auth.sheet_id;
+  const id = await ensureSheet(token, auth);           // a brand-new sheet already includes this order
+  if (had) {
+    await sheets(token, `/${id}/values/${SHEET_TAB}!A1:append?valueInputOption=RAW`, {
+      method: "POST", body: JSON.stringify({ values: [sheetRow(inq)] }),
+    });
+  }
+  return { added: true };
+}
+
+// ---------- weekly backup email ----------
+function csvCell(v: unknown) {
+  const s = v == null ? "" : Array.isArray(v) || typeof v === "object" ? JSON.stringify(v) : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+async function sendBackup(to?: string) {
+  const auth = await getAuth();
+  if (!auth) return { skipped: "not connected" };
+  const tables = ["inquiries", "site_products", "site_addons", "site_gallery", "site_settings"];
+  const data: Record<string, Dict[]> = {};
+  for (const t of tables) {
+    const { data: rows, error } = await admin.from(t).select("*");
+    if (error) throw new Error(`backup: ${t}: ${error.message}`);
+    data[t] = rows ?? [];
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  const orders = [...data.inquiries].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const cols = ["created_at", "status", "name", "email", "phone", "address", "platter", "stand", "price", "tracking", "message", "notes", "source", "photos", "id"];
+  const csv = "﻿" + [cols.join(","), ...orders.map((r) => cols.map((c) => csvCell(c === "platter" ? (PLATTERS[r[c]] ?? r[c]) : r[c])).join(","))].join("\r\n");
+  const json = JSON.stringify({ exported_at: new Date().toISOString(), note: "Home Painted Platters backup. Photos are stored in the app; 'photos' lists them.", ...data }, null, 2);
+  const counts: Record<string, number> = {};
+  for (const r of orders) counts[r.status] = (counts[r.status] ?? 0) + 1;
+  const summary = `Weekly backup of the Orders app (${day}).\n\n` +
+    `Orders: ${orders.length}  (${Object.entries(counts).map(([k, v]) => `${k}: ${v}`).join(", ") || "none"})\n` +
+    `Products: ${data.site_products.length} · Add-ons: ${data.site_addons.length} · Gallery photos: ${data.site_gallery.length}\n\n` +
+    `Attached:\n- orders-${day}.csv (opens in Excel / Google Sheets)\n- backup-${day}.json (everything, for restoring)\n\n` +
+    `Keep these emails; each one is a complete copy as of that day. Customer photos stay in the app.`;
+  const token = await accessToken(auth);
+  const s = await settings();
+  const boundary = "hpp-" + crypto.randomUUID();
+  const b64 = (str: string) => bytesToB64(new TextEncoder().encode(str)).replace(/.{76}/g, "$&\r\n");
+  const part = (type: string, name: string | null, body: string) =>
+    `--${boundary}\r\nContent-Type: ${type}; charset=UTF-8${name ? `; name="${name}"` : ""}\r\n` +
+    (name ? `Content-Disposition: attachment; filename="${name}"\r\n` : "") +
+    `Content-Transfer-Encoding: base64\r\n\r\n${b64(body)}\r\n`;
+  const mime =
+    `From: ${encWord(s.email_from_name || "Home Painted Platters")} <${auth.email}>\r\n` +
+    `To: ${to || auth.email}\r\n` +
+    `Subject: ${encWord(`Weekly backup – Home Painted Platters – ${day}`)}\r\n` +
+    `MIME-Version: 1.0\r\nX-HPP-Alert: backup\r\nContent-Type: multipart/mixed; boundary="${boundary}"\r\n\r\n` +
+    part("text/plain", null, summary) +
+    part("text/csv", `orders-${day}.csv`, csv) +
+    part("application/json", `backup-${day}.json`, json) +
+    `--${boundary}--`;
+  const raw = bytesToB64(new TextEncoder().encode(mime)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  await gmail(token, "messages/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ raw }) });
+  return { sent: true, to: to || auth.email, orders: orders.length };
+}
+
 // ---------- HTTP ----------
 const page = (title: string, msg: string) => new Response(
   `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>${title}</title>
@@ -366,9 +481,14 @@ Deno.serve(async (req) => {
       let out: unknown;
       if (body.action === "autoreply") {
         const alert = await newInquiryAlert(body.id).catch((e) => ({ alert_error: (e as Error).message }));
+        const sheet = await addToSheet(body.id).catch(async (e) => {
+          await admin.from("gmail_auth").update({ last_error: "Google Sheet: " + (e as Error).message }).eq("id", 1);
+          return { sheet_error: (e as Error).message };
+        });
         const reply = await autoReply(body.id);
-        out = { alert, reply };
-      } else out = await sync();
+        out = { alert, sheet, reply };
+      } else if (body.action === "backup") out = await sendBackup();
+      else out = await sync();
       return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
     } catch (e) {
       console.error(e);
@@ -396,7 +516,8 @@ Deno.serve(async (req) => {
     const auth = await getAuth();
     switch (body.action) {
       case "status":
-        return json({ configured: !!CLIENT_ID && !!CLIENT_SECRET, connected: !!auth, email: auth?.email ?? null, last_sync_at: auth?.last_sync_at ?? null, last_error: auth?.last_error ?? null });
+        return json({ configured: !!CLIENT_ID && !!CLIENT_SECRET, connected: !!auth, email: auth?.email ?? null, last_sync_at: auth?.last_sync_at ?? null, last_error: auth?.last_error ?? null,
+          sheet_url: auth?.sheet_id ? `https://docs.google.com/spreadsheets/d/${auth.sheet_id}/edit` : null });
 
       case "connect_url": {
         if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: "Google sign-in isn't set up yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET missing in Supabase)." }, 503);
@@ -478,6 +599,17 @@ Deno.serve(async (req) => {
           }
         }
         return json({ ok: true, trashed, skipped });
+      }
+
+      case "backup_now":
+        return json(await sendBackup());
+
+      case "sheet_setup": {
+        try {
+          const id = await ensureSheet(token, auth);
+          await admin.from("gmail_auth").update({ last_error: null }).eq("id", 1);
+          return json({ ok: true, url: `https://docs.google.com/spreadsheets/d/${id}/edit` });
+        } catch (e) { return json({ error: (e as Error).message }, 400); }
       }
 
       case "test_autoreply": {

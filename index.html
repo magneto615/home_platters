@@ -1503,7 +1503,8 @@
                 <p style="color: var(--charcoal); margin-bottom: 2rem;">Ready to commission your custom home portrait? Send an email to discuss your project.</p>
                 <a href="mailto:order@homepaintedplatters.com" class="email-link">order@homepaintedplatters.com</a>
                 
-                <form class="contact-form" name="contact" method="POST" action="https://usebasin.com/f/45ca551ff4bd" enctype="multipart/form-data">
+                <form class="contact-form" name="contact" method="POST" enctype="multipart/form-data">
+                    <noscript><p style="color: #B42318; margin-bottom: 1rem;">This form needs JavaScript. Please email <a href="mailto:order@homepaintedplatters.com">order@homepaintedplatters.com</a> instead.</p></noscript>
                     <div class="form-group">
                         <label for="name">Name</label>
                         <input type="text" id="name" name="name" required>
@@ -1586,10 +1587,8 @@
         const contactForm = document.querySelector('form[name="contact"]');
         const INQUIRY_ENDPOINT = 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/submit-inquiry';
         const pageLoadedAt = Date.now();
-        // 1) Save the inquiry to the Orders app (with photos).
-        // 2) Quietly send a backup copy to Basin (just a landing place: no Basin page is shown).
-        // 3) Show our own thank-you page.
-        const BASIN_BACKUP = 'https://usebasin.com/f/45ca551ff4bd';
+        // Save the inquiry (with photos) to the Orders app, then show our thank-you page.
+        // If it can't be saved, keep the customer on the form with a clear message.
         let sending = false;
         function postWithTimeout(url, body, ms, extra) {
             const controller = new AbortController();
@@ -1615,17 +1614,9 @@
                 data.append('_elapsed', String(Date.now() - pageLoadedAt));
                 const res = await postWithTimeout(INQUIRY_ENDPOINT, data, 25000);
                 saved = res.ok;
-            } catch (err) { /* Basin backup below still gets it */ }
+            } catch (err) { /* handled below */ }
 
-            let backedUp = false;
-            try {
-                const backup = new FormData(contactForm);
-                backup.delete('company_website');            // spam trap stays out of the backup
-                await postWithTimeout(BASIN_BACKUP, backup, 15000, { mode: 'no-cors' });
-                backedUp = true;
-            } catch (err) { /* the app copy is the main one */ }
-
-            if (saved || backedUp) {
+            if (saved) {
                 window.location.href = 'thank-you.html';
                 return;
             }

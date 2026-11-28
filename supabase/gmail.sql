@@ -77,3 +77,17 @@ $cron$);
 -- "New order inquiry" alert emails sent by the app (replaces Basin's notification emails)
 alter table public.site_settings add column if not exists alert_enabled boolean not null default true;
 alter table public.site_settings add column if not exists alert_emails text not null default 'order@homepaintedplatters.com';
+
+-- Weekly backup email to order@ (Mondays 13:19 UTC, morning US Eastern)
+select cron.unschedule('weekly-backup') where exists (select 1 from cron.job where jobname = 'weekly-backup');
+select cron.schedule('weekly-backup', '19 13 * * 1', $cron$
+  select net.http_post(
+    url     := 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/gmail/sync',
+    body    := '{"action":"backup"}'::jsonb,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', 'PUSH_SECRET_HERE'),
+    timeout_milliseconds := 30000
+  );
+$cron$);
+
+-- Google Sheet copy of every inquiry (created in the order@ Google Drive by the app)
+alter table public.gmail_auth add column if not exists sheet_id text;

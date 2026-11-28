@@ -29,10 +29,11 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 2. The form posts a copy to the **`submit-inquiry`** function, which stores it in the database
    (photos go to private storage). Spam guards: a hidden trap field, a "too fast" check, a per-email
    hourly limit, and link-heavy or spammy messages are auto-archived.
-3. The browser then submits the form to **Basin** as before. Basin filters spam and sends the
-   "New Order Inquiry" email.
-4. A database trigger calls **`send-push`**, which sends a notification to every phone that turned
-   notifications on (not for auto-archived spam or orders added by hand).
+3. The customer is shown `thank-you.html`. If saving fails, they stay on the form with a message to try
+   again or email order@ (Basin is no longer used).
+4. A database trigger calls **`send-push`** (phone notifications) and the **`gmail`** function, which
+   emails the "New order inquiry" alert, adds a row to the inquiries Google Sheet, and sends the
+   customer the automatic "inquiry received" email (each can be switched off in the app).
 
 ## Supabase project
 
@@ -63,10 +64,9 @@ Setup SQL: `supabase/schema.sql`, `supabase/site_content.sql`, `supabase/push.sq
 | `manage-users` | Team page: list, invite, remove logins | Yes |
 | `stage-photo` | AI photo staging via OpenAI (switched off until a key is added) | Yes |
 | `gmail` | Connects the order@ Google Workspace mailbox: shows each customer's email conversations in their order, sends replies and the automatic "inquiry received" email from order@, and checks for new customer emails every 3 minutes (database cron `gmail-sync`) | App actions: yes. `/gmail/oauth`: one-time state. `/gmail/sync`: secret header |
-| `basin-webhook` | Optional receiver if Basin's paid webhook feature is ever used | Secret in URL |
 
 **Function secrets** (Dashboard → Edge Functions → Secrets; values are never stored in this repo):
-`PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `BASIN_WEBHOOK_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optionally
+`PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optionally
 `OPENAI_API_KEY` / `OPENAI_IMAGE_MODEL`.
 
 **Keys**: the **anon** key in `admin/config.js` and `js/site-content.js` is meant to be public; the data
@@ -107,6 +107,11 @@ Edit Website → General → Notifications on this phone.
 `keep-awake.yml` prevents that by checking twice a week. If a check fails, GitHub emails the repository
 owner; open the Supabase dashboard and click **Restore project**. To run the check by hand:
 GitHub → Actions → "Keep database awake" → Run workflow.
+
+**Backups** — every Monday (database cron `weekly-backup`) a spreadsheet of all orders plus a full
+JSON backup is emailed to order@; "Email a backup now" is under Edit Website → General → Email &
+auto-reply. Every new inquiry is also copied to the "Home Painted Platters – Inquiries" Google Sheet in
+order@'s Google Drive (needs the Google Sheets API turned on in the Google Cloud project).
 
 **AI photo staging** — built but off. To turn on: add `OPENAI_API_KEY` under function secrets
 (OpenAI API usage is billed per image). The background is `site-images/staging/background.jpg`.
