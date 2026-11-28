@@ -94,6 +94,7 @@ Deno.serve(async (req) => {
     platter: text(fd, "platterOption", 100),
     stand: text(fd, "standOption", 100),
     message,
+    came_from: text(fd, "_came_from", 120),
     status: spamReason ? "archived" : "new",
     notes: spamReason ? `Auto-archived as possible spam (${spamReason}).` : null,
   }).select("id").single();

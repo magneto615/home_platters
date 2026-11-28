@@ -270,6 +270,7 @@
   <button class="fab" id="add" aria-label="Add order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <nav class="tabbar" aria-label="Sections">
     <button data-go="#/" id="nav-orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders</button>
+    <button data-go="#/stats" id="nav-stats"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Stats</button>
     <button data-go="#/site" id="nav-site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>Edit Website</button>
     <button data-go="#/view" id="nav-view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>View Website</button>
   </nav>
@@ -421,6 +422,17 @@
         }
         return data;
       },
+      async siteEvents(sinceIso) {
+        const all = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await sb.from("site_events").select("created_at,visit_id,type,detail,source,medium,campaign,device")
+            .gte("created_at", sinceIso).order("created_at", { ascending: true }).range(from, from + 999);
+          if (error) throw error;
+          all.push(...data);
+          if (data.length < 1000 || all.length >= 50000) break;
+        }
+        return all;
+      },
       async savePush(sub) {
         const { error } = await sb.from("push_subscriptions").upsert(sub, { onConflict: "endpoint" });
         if (error) throw error;
@@ -436,7 +448,7 @@
       },
       async list() {
         const { data, error } = await sb.from("inquiries")
-          .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes,email_unread,last_email_at")
+          .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes,email_unread,last_email_at,came_from")
           .order("created_at", { ascending: false }).limit(1000);
         if (error) throw error; return data;
       },
@@ -512,6 +524,26 @@
       async uploadSiteImage(blob) { return URL.createObjectURL(blob); },
       async deleteSiteImage() {},
       async savePush() {}, async deletePush() {},
+      async siteEvents(sinceIso) {
+        // demo data: ~5 weeks of plausible visits
+        const out = []; const srcs = [["instagram","social"],["instagram","social"],["direct","none"],["google","search"],["facebook","social"],["pinterest","social"],["instagram","ad"]];
+        const start = Math.max(new Date(sinceIso).getTime(), Date.now() - 35 * 864e5);
+        for (let t = start; t < Date.now(); t += 864e5) {
+          const n = 2 + Math.floor(Math.random() * 9) + (new Date(t).getDay() % 6 === 0 ? 4 : 0);
+          for (let i = 0; i < n; i++) {
+            const [source, medium] = srcs[Math.floor(Math.random() * srcs.length)]; const id = "v" + t + i;
+            const base = { created_at: new Date(t + i * 3600e3).toISOString(), visit_id: id, source, medium, campaign: medium === "ad" ? "spring-test" : null, device: Math.random() < 0.72 ? "mobile" : "desktop" };
+            out.push({ ...base, type: "view" });
+            if (Math.random() < 0.8) out.push({ ...base, type: "section", detail: "gallery" });
+            if (Math.random() < 0.55) out.push({ ...base, type: "section", detail: "pricing" });
+            if (Math.random() < 0.3) out.push({ ...base, type: "section", detail: "faq" });
+            if (Math.random() < 0.35) out.push({ ...base, type: "section", detail: "contact" });
+            if (Math.random() < 0.12) out.push({ ...base, type: "form_start" });
+            if (Math.random() < 0.05) out.push({ ...base, type: "inquiry" });
+          }
+        }
+        return out;
+      },
       async stagePhoto(image) { await new Promise((r) => setTimeout(r, 1500)); return { image }; },
       async gmail(body) {
         await new Promise((r) => setTimeout(r, 400));
@@ -584,8 +616,16 @@
     const h = location.hash;
     const inSite = h.startsWith("#/site");
     const inView = h === "#/view";
+    const inStats = h === "#/stats";
     const mark = (el, on) => { if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); };
-    mark($("nav-orders"), !inSite && !inView); mark($("nav-site"), inSite); mark($("nav-view"), inView);
+    mark($("nav-orders"), !inSite && !inView && !inStats); mark($("nav-site"), inSite); mark($("nav-view"), inView); mark($("nav-stats"), inStats);
+    if (inStats) {
+      document.body.classList.remove("previewing");
+      $("back").classList.add("hidden"); $("list-controls").classList.add("hidden"); $("add").classList.add("hidden");
+      $("title").textContent = "Stats";
+      if (window.HPP_STATS_VIEW) window.HPP_STATS_VIEW.render();
+      return;
+    }
     document.body.classList.toggle("previewing", inView);
     if (inView) {
       $("back").classList.add("hidden");
@@ -1017,6 +1057,7 @@
 
         <div class="section-title">Order</div>
         <div class="section">
+          ${r.came_from ? `<div class="row"><span class="k">Came from</span><span class="v">${esc(r.came_from)}</span></div>` : ""}
           ${r.platter ? `<div class="row"><span class="k">Platter</span><span class="v">${esc(platterLabel(r.platter))}</span></div>` : ""}
           ${r.stand ? `<div class="row"><span class="k">Stand</span><span class="v">${esc(standLabel(r.stand))}</span></div>` : ""}
           ${r.email ? `<div class="row"><span class="k">Email</span><span class="v"><a href="${esc(mail)}">${esc(r.email)}</a></span></div>` : ""}
@@ -1164,6 +1205,8 @@
     $("app").classList.add("hidden"); $("login").classList.remove("hidden");
     $("login-form").classList.toggle("hidden", !!setPw); $("setpw-form").classList.toggle("hidden", !setPw);
   }
+  // devices that use the Orders app aren't counted in the website's visitor stats
+  try { localStorage.setItem("hpp-no-stats", "1"); } catch {}
   function showApp() { $("login").classList.add("hidden"); $("app").classList.remove("hidden"); render(); load(); }
 
   $("login-form").addEventListener("submit", async (e) => {
@@ -1219,7 +1262,7 @@
     else showLogin();
   })();
 
-  window.HPP_ADMIN = { api, esc, toast, money, $, rerender: render };
+  window.HPP_ADMIN = { api, esc, toast, money, $, rerender: render, rows: () => rows };
 
   if ("serviceWorker" in navigator) {
     // When a new version of the app installs, reload once so it shows right away.
@@ -1242,5 +1285,6 @@
 </script>
 <script src="/admin/site-admin.js"></script>
 <script src="/admin/push.js"></script>
+<script src="/admin/stats-admin.js"></script>
 </body>
 </html>

@@ -1938,11 +1938,13 @@
             try {
                 const data = new FormData(contactForm);
                 data.append('_elapsed', String(Date.now() - pageLoadedAt));
+                if (window.HPP_STATS) data.append('_came_from', window.HPP_STATS.cameFrom());
                 const res = await postWithTimeout(INQUIRY_ENDPOINT, data, 25000);
                 saved = res.ok;
             } catch (err) { /* handled below */ }
 
             if (saved) {
+                if (window.HPP_STATS) window.HPP_STATS.inquiry();
                 window.location.href = 'thank-you.html';
                 return;
             }
@@ -2111,6 +2113,9 @@
             var s = document.createElement("script");
             s.src = "js/site-content.js?v=" + Math.floor(Date.now() / 60000);
             document.body.appendChild(s);
+            var st = document.createElement("script");
+            st.src = "js/stats.js?v=" + Math.floor(Date.now() / 60000);
+            document.body.appendChild(st);
         })();
     </script>
 </body>
