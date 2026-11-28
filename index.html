@@ -3,8 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Home Painted Platters | Hand-Painted Home Portraits by Eleni Tadejevic</title>
-    <meta name="description" content="Custom hand-painted ceramic platters featuring a portrait of your home. A one-of-a-kind gift for housewarmings, weddings and anniversaries. Plates start at $105.">
+    <!-- live:head -->
+    <title>Custom Hand-Painted House Portrait Platters | Home Painted Platters</title>
+    <meta name="description" content="Custom hand-painted platters featuring a portrait of your home: a one-of-a-kind housewarming, wedding, anniversary or realtor closing gift. Ships nationwide. Platters from $105.">
+    <!-- /live:head -->
     <link rel="canonical" href="https://www.homepaintedplatters.com/">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png">
@@ -519,6 +521,51 @@
             .pricing-grid.cards > .pricing-details {
                 flex-basis: 100%;
             }
+        }
+
+        .faq-list {
+            max-width: 760px;
+            margin: 2.5rem auto 0;
+        }
+
+        .faq-list details {
+            background: white;
+            border: 1px solid rgba(184, 175, 165, 0.25);
+            border-radius: 2px;
+            margin-bottom: 0.9rem;
+            padding: 0 1.4rem;
+        }
+
+        .faq-list summary {
+            cursor: pointer;
+            list-style: none;
+            padding: 1.2rem 2rem 1.2rem 0;
+            position: relative;
+            font-family: 'Cormorant Garamond', serif;
+            font-size: 1.35rem;
+            color: var(--soft-black);
+        }
+
+        .faq-list summary::-webkit-details-marker { display: none; }
+
+        .faq-list summary::after {
+            content: '+';
+            position: absolute;
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--accent-gold);
+            font-size: 1.5rem;
+            font-family: 'Montserrat', sans-serif;
+        }
+
+        .faq-list details[open] summary::after { content: '–'; }
+
+        .faq-list details p {
+            color: var(--charcoal);
+            line-height: 1.8;
+            padding-bottom: 1.3rem;
+            margin: 0;
         }
 
         .is-sold-out .price-range,
@@ -1239,6 +1286,218 @@
             scroll-behavior: smooth;
         }
     </style>
+    <!-- live:jsonld -->
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://www.homepaintedplatters.com/#org",
+      "name": "Home Painted Platters",
+      "url": "https://www.homepaintedplatters.com/",
+      "logo": "https://www.homepaintedplatters.com/images/logo.png",
+      "email": "order@homepaintedplatters.com",
+      "founder": {
+        "@type": "Person",
+        "name": "Eleni Tadejevic"
+      },
+      "sameAs": [
+        "https://instagram.com/homepaintedplatters"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://www.homepaintedplatters.com/#website",
+      "url": "https://www.homepaintedplatters.com/",
+      "name": "Home Painted Platters",
+      "publisher": {
+        "@id": "https://www.homepaintedplatters.com/#org"
+      }
+    },
+    {
+      "@type": "Product",
+      "name": "Hand-painted house portrait platter – 9\" Plate",
+      "description": "Charming compact size for smaller spaces",
+      "image": [
+        "https://www.homepaintedplatters.com/images/god-bless-full.jpg"
+      ],
+      "brand": {
+        "@type": "Brand",
+        "name": "Home Painted Platters"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "105.00",
+        "priceCurrency": "USD",
+        "url": "https://www.homepaintedplatters.com/#pricing",
+        "availability": "https://schema.org/InStock",
+        "seller": {
+          "@id": "https://www.homepaintedplatters.com/#org"
+        }
+      }
+    },
+    {
+      "@type": "Product",
+      "name": "Hand-painted house portrait platter – 11\" Plate",
+      "description": "Perfect for smaller homes or as part of a collection",
+      "image": [
+        "https://www.homepaintedplatters.com/images/brodys-full.jpg"
+      ],
+      "brand": {
+        "@type": "Brand",
+        "name": "Home Painted Platters"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "130.00",
+        "priceCurrency": "USD",
+        "url": "https://www.homepaintedplatters.com/#pricing",
+        "availability": "https://schema.org/InStock",
+        "seller": {
+          "@id": "https://www.homepaintedplatters.com/#org"
+        }
+      }
+    },
+    {
+      "@type": "Product",
+      "name": "Hand-painted house portrait platter – 15\" x 11\" Oval",
+      "description": "Showcases intricate architectural details beautifully",
+      "image": [
+        "https://www.homepaintedplatters.com/images/fries-full.jpg"
+      ],
+      "brand": {
+        "@type": "Brand",
+        "name": "Home Painted Platters"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "150.00",
+        "priceCurrency": "USD",
+        "url": "https://www.homepaintedplatters.com/#pricing",
+        "availability": "https://schema.org/InStock",
+        "seller": {
+          "@id": "https://www.homepaintedplatters.com/#org"
+        }
+      }
+    },
+    {
+      "@type": "Product",
+      "name": "Hand-painted house portrait platter – 15\" x 11\" Rectangle",
+      "description": "Room for the whole home, the landscaping and your family name",
+      "image": [
+        "https://www.homepaintedplatters.com/images/bartletts-full.jpg"
+      ],
+      "brand": {
+        "@type": "Brand",
+        "name": "Home Painted Platters"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "150.00",
+        "priceCurrency": "USD",
+        "url": "https://www.homepaintedplatters.com/#pricing",
+        "availability": "https://schema.org/InStock",
+        "seller": {
+          "@id": "https://www.homepaintedplatters.com/#org"
+        }
+      }
+    },
+    {
+      "@type": "Product",
+      "name": "Hand-painted house portrait platter – 14\" x 11\" Wavy",
+      "description": "A softly scalloped edge for a classic, heirloom look",
+      "image": [
+        "https://www.homepaintedplatters.com/images/smiths-full.jpg"
+      ],
+      "brand": {
+        "@type": "Brand",
+        "name": "Home Painted Platters"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "150.00",
+        "priceCurrency": "USD",
+        "url": "https://www.homepaintedplatters.com/#pricing",
+        "availability": "https://schema.org/InStock",
+        "seller": {
+          "@id": "https://www.homepaintedplatters.com/#org"
+        }
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "How do I order a custom house portrait platter?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Send a clear photo of the home through the inquiry form below, choose your platter shape and size, and tell us about any special details. Eleni hand-paints the portrait and carefully packages it for delivery."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How long does it take?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Each piece takes 2-3 weeks to complete, plus shipping time. If you need it for a particular date, such as a holiday, closing or wedding, mention it in your inquiry."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What kind of photo should I send?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A clear photo of the home. Front views work best, but any angle can work. You can attach photos to the inquiry form or reply to our email with more."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can you include our name or a date?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Every platter is signed and dated and includes the family name, so it becomes a truly personal keepsake. Tell us the exact wording you'd like."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What sizes are available and how much do they cost?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "9\" Plate $105, 11\" Plate $130, 15\" x 11\" Oval $150+, 15\" x 11\" Rectangle $150+, 14\" x 11\" Wavy $150+. A small plate stand ($15) or a large platter stand ($20) can be added. Prices are for the hand-painted platter; shipping is extra."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do you ship nationwide?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, we ship across the US with USPS Priority Mail. Use the shipping estimator in the Pricing section to see the cost to your ZIP code."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is the platter food-safe?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. The platters are decorative only: hand wash gently with mild soap and warm water, and don't put them in the dishwasher or microwave."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What occasions is it good for?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Housewarmings, new homeowners, weddings, anniversaries, realtor closing gifts, or any milestone tied to a special home."
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+    <!-- /live:jsonld -->
 </head>
 <body>
     <div id="siteBanner" class="site-banner" hidden></div>
@@ -1265,6 +1524,7 @@
                 <li><a href="#process">How to Order</a></li>
                 <li><a href="#care">Care</a></li>
                 <li><a href="#pricing">Pricing</a></li>
+                <li><a href="#faq">FAQ</a></li>
                 <li><a href="#contact">Contact</a></li>
                 <li><a href="https://instagram.com/homepaintedplatters" target="_blank" rel="noopener noreferrer" class="nav-instagram">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" style="width: 20px; height: 20px; vertical-align: middle; margin-right: 5px; fill: currentColor;">
@@ -1295,7 +1555,7 @@
                         <img id="heroImage" src="images/group-plates.jpg" alt="Hand-Painted Home Platters" />
                     </div>
                     <div class="hero-price-section">
-                        <div class="hero-price-text" id="heroPrice">PLATES START AT $105</div>
+                        <div class="hero-price-text" id="heroPrice"><!-- live:hero-price -->PLATES START AT $105<!-- /live:hero-price --></div>
                     </div>
                 </div>
             </div>
@@ -1324,49 +1584,72 @@
             <div class="divider"></div>
         </div>
         <div class="gallery-grid" id="galleryGrid">
-            <div class="gallery-item" onclick="openLightbox('images/bartletts-full.jpg', 'The Bartletts - 21 Cobblestone Road')">
-                <img src="images/bartletts-full.jpg" alt="The Bartletts - Colonial home on rectangular platter with address">
+<!-- live:gallery -->
+            <div class="gallery-item" data-lightbox="/images/bartletts-full.jpg" data-title="15&quot; x 11&quot; Rectangle" data-caption="Colonial Style Home">
+                <img src="/images/bartletts-full.jpg" alt="The Bartletts - Colonial home on rectangular platter with address" loading="lazy">
                 <div class="gallery-overlay">
-                    <h4>15" x 11" Rectangle</h4>
-                    <p>21 Cobblestone Road</p>
-                </div>
-            </div>
-            <div class="gallery-item" onclick="openLightbox('images/fries-full.jpg', 'The Fries\' 2009 - Coastal Ranch Home')">
-                <img src="images/fries-full.jpg" alt="The Fries' 2009 - Coastal home with palm trees on oval platter">
-                <div class="gallery-overlay">
-                    <h4>15" x 11" Oval</h4>
-                    <p>Coastal Ranch Home</p>
-                </div>
-            </div>
-            <div class="gallery-item" onclick="openLightbox('images/god-bless-full.jpg', 'God Bless Our Home - Split-Level Home')">
-                <img src="images/god-bless-full.jpg" alt="God Bless Our Home - Split-level home on circular platter">
-                <div class="gallery-overlay">
-                    <h4>9" Plate</h4>
-                    <p>Split-Level Home</p>
-                </div>
-            </div>
-            <div class="gallery-item" onclick="openLightbox('images/brodys-full.jpg', 'The Brodys - Colonial Style Home')">
-                <img src="images/brodys-full.jpg" alt="The Brodys - Colonial home with dormers on circular platter">
-                <div class="gallery-overlay">
-                    <h4>11" Plate</h4>
+                    <h4>15&quot; x 11&quot; Rectangle</h4>
                     <p>Colonial Style Home</p>
                 </div>
             </div>
-            <div class="gallery-item" onclick="openLightbox('images/smiths-full.jpg', 'The Smiths, 2025 - Ranch Style Home')">
-                <img src="images/smiths-full.jpg" alt="The Smiths 2025 - Ranch home on wavy rectangular platter">
+            <div class="gallery-item" data-lightbox="/images/fries-full.jpg" data-title="15&quot; x 11&quot; Oval" data-caption="Coastal Ranch Home">
+                <img src="/images/fries-full.jpg" alt="The Fries&#39; 2009 - Coastal home with palm trees on oval platter" loading="lazy">
                 <div class="gallery-overlay">
-                    <h4>14" x 11" Wavy</h4>
+                    <h4>15&quot; x 11&quot; Oval</h4>
+                    <p>Coastal Ranch Home</p>
+                </div>
+            </div>
+            <div class="gallery-item" data-lightbox="/images/god-bless-full.jpg" data-title="9&quot; Plate" data-caption="Split-Level Home">
+                <img src="/images/god-bless-full.jpg" alt="God Bless Our Home - Split-level home on circular platter" loading="lazy">
+                <div class="gallery-overlay">
+                    <h4>9&quot; Plate</h4>
+                    <p>Split-Level Home</p>
+                </div>
+            </div>
+            <div class="gallery-item" data-lightbox="/images/brodys-full.jpg" data-title="11&quot; Plate" data-caption="Colonial Style Home">
+                <img src="/images/brodys-full.jpg" alt="The Brodys - Colonial home with dormers on circular platter" loading="lazy">
+                <div class="gallery-overlay">
+                    <h4>11&quot; Plate</h4>
+                    <p>Colonial Style Home</p>
+                </div>
+            </div>
+            <div class="gallery-item" data-lightbox="/images/smiths-full.jpg" data-title="14&quot; x 11&quot; Wavy" data-caption="Ranch Style Home">
+                <img src="/images/smiths-full.jpg" alt="The Smiths 2025 - Ranch home on wavy rectangular platter" loading="lazy">
+                <div class="gallery-overlay">
+                    <h4>14&quot; x 11&quot; Wavy</h4>
                     <p>Ranch Style Home</p>
                 </div>
             </div>
-            <div class="gallery-item" onclick="openLightbox('images/diamante-full.jpg', 'The Diamante Family - Contemporary Split-Level')">
-                <img src="images/diamante-full.jpg" alt="The Diamante Family - Modern home on oval platter">
+            <div class="gallery-item" data-lightbox="/images/diamante-full.jpg" data-title="15&quot; x 11&quot; Oval" data-caption="Contemporary Split-Level">
+                <img src="/images/diamante-full.jpg" alt="The Diamante Family - Modern home on oval platter" loading="lazy">
                 <div class="gallery-overlay">
-                    <h4>15" x 11" Oval</h4>
+                    <h4>15&quot; x 11&quot; Oval</h4>
                     <p>Contemporary Split-Level</p>
                 </div>
             </div>
-        </div>
+            <div class="gallery-item" data-lightbox="https://hjqsqwgjycryprpvxedo.supabase.co/storage/v1/object/public/site-images/uploads/1795834064000-mpdxrz.jpg" data-title="15&quot; x 11&quot; Oval" data-caption="Wedding Venue">
+                <img src="https://hjqsqwgjycryprpvxedo.supabase.co/storage/v1/object/public/site-images/uploads/1795834064000-mpdxrz.jpg" alt="15&quot; x 11&quot; Oval" loading="lazy">
+                <div class="gallery-overlay">
+                    <h4>15&quot; x 11&quot; Oval</h4>
+                    <p>Wedding Venue</p>
+                </div>
+            </div>
+            <div class="gallery-item" data-lightbox="https://hjqsqwgjycryprpvxedo.supabase.co/storage/v1/object/public/site-images/uploads/1795834271303-ued324.jpg" data-title="15&quot; x 11&quot; Rectangle" data-caption="Brick Ranch">
+                <img src="https://hjqsqwgjycryprpvxedo.supabase.co/storage/v1/object/public/site-images/uploads/1795834271303-ued324.jpg" alt="15&quot; x 11&quot; Rectangle" loading="lazy">
+                <div class="gallery-overlay">
+                    <h4>15&quot; x 11&quot; Rectangle</h4>
+                    <p>Brick Ranch</p>
+                </div>
+            </div>
+            <div class="gallery-item" data-lightbox="https://hjqsqwgjycryprpvxedo.supabase.co/storage/v1/object/public/site-images/uploads/1795834388502-0pjc6w.jpg" data-title="11&quot; Plate" data-caption="Townhome">
+                <img src="https://hjqsqwgjycryprpvxedo.supabase.co/storage/v1/object/public/site-images/uploads/1795834388502-0pjc6w.jpg" alt="11&quot; Plate" loading="lazy">
+                <div class="gallery-overlay">
+                    <h4>11&quot; Plate</h4>
+                    <p>Townhome</p>
+                </div>
+            </div>
+        <!-- /live:gallery -->
+</div>
     </section>
 
     <section class="process" id="process" style="background: white; padding: 5rem 5%;">
@@ -1388,7 +1671,7 @@
             <div class="process-card">
                 <div class="process-number">03</div>
                 <h3>Receive Your Art</h3>
-                <p>I'll hand-paint your custom portrait and carefully package it for delivery. Each piece takes <span id="leadTime">2-3 weeks</span> to complete.</p>
+                <p>I'll hand-paint your custom portrait and carefully package it for delivery. Each piece takes <span id="leadTime"><!-- live:lead-time -->2-3 weeks<!-- /live:lead-time --></span> to complete.</p>
             </div>
         </div>
     </section>
@@ -1419,36 +1702,29 @@
             </div>
             
             <div class="pricing-grid cards" id="pricingGrid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 3rem 0;">
+<!-- live:pricing -->
                 <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
-                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">9" Plate</h3>
+                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">9&quot; Plate</h3>
                     <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$105</div>
                     <p style="color: var(--charcoal); margin-bottom: 1.5rem;">Charming compact size for smaller spaces</p>
                 </div>
                 <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
-                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">11" Plate</h3>
+                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">11&quot; Plate</h3>
                     <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$130</div>
                     <p style="color: var(--charcoal); margin-bottom: 1.5rem;">Perfect for smaller homes or as part of a collection</p>
                 </div>
                 <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
-                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">15" x 11" Oval</h3>
-                    <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$150</div>
+                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">15&quot; x 11&quot; Oval</h3>
+                    <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$150+</div>
                     <p style="color: var(--charcoal); margin-bottom: 1.5rem;">Showcases intricate architectural details beautifully</p>
                 </div>
-                <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
-                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">15" x 11" Rectangle</h3>
-                    <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$150</div>
-                    <p style="color: var(--charcoal); margin-bottom: 1.5rem;">Room for the whole home, the landscaping and your family name</p>
-                </div>
-                <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
-                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">14" x 11" Wavy</h3>
-                    <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$150</div>
-                    <p style="color: var(--charcoal); margin-bottom: 1.5rem;">A softly scalloped edge for a classic, heirloom look</p>
-                </div>
-            </div>
+            <!-- /live:pricing -->
+</div>
             
             <div class="pricing-details" style="background: white; padding: 3rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2); margin-top: 2rem;">
                 <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 1.8rem; margin-bottom: 1.5rem; text-align: center; color: var(--soft-black);">Add-On Items</h3>
                 <div id="addonsGrid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 2rem; max-width: 600px; margin: 0 auto;">
+<!-- live:addons -->
                     <div style="text-align: center; padding: 1.5rem; background: var(--cream); border-radius: 2px;">
                         <p style="font-size: 1.5rem; color: var(--accent-gold); margin-bottom: 0.5rem; font-weight: 600;">$15</p>
                         <p style="color: var(--charcoal);">Small Plate Stand</p>
@@ -1457,7 +1733,8 @@
                         <p style="font-size: 1.5rem; color: var(--accent-gold); margin-bottom: 0.5rem; font-weight: 600;">$20</p>
                         <p style="color: var(--charcoal);">Large Platter Stand</p>
                     </div>
-                </div>
+                <!-- /live:addons -->
+</div>
             </div>
             
             <div class="pricing-details" style="background: white; padding: 3rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2); margin-top: 2rem;">
@@ -1468,12 +1745,14 @@
                     <div style="margin-bottom: 1.5rem;">
                         <label style="display: block; margin-bottom: 0.5rem; color: var(--soft-black); font-size: 0.9rem; letter-spacing: 1px; text-transform: uppercase;">Platter Size</label>
                         <select id="platterSize" style="width: 100%; padding: 1rem; border: 1px solid var(--beige); background: var(--cream); color: var(--soft-black); font-family: 'Montserrat', sans-serif; font-size: 1rem;">
-                            <option value="8">9" Plate</option>
-                            <option value="11">11" Plate</option>
-                            <option value="15">15" x 11" Oval</option>
-                            <option value="15">15" x 11" Rectangle</option>
-                            <option value="15">14" x 11" Wavy</option>
-                        </select>
+<!-- live:shipping-options -->
+                            <option value="8">9&quot; Plate</option>
+                            <option value="11">11&quot; Plate</option>
+                            <option value="15">15&quot; x 11&quot; Oval</option>
+                            <option value="15">15&quot; x 11&quot; Rectangle</option>
+                            <option value="15">14&quot; x 11&quot; Wavy</option>
+                        <!-- /live:shipping-options -->
+</select>
                     </div>
                     
                     <div style="margin-bottom: 1.5rem;">
@@ -1490,6 +1769,49 @@
                 </div>
             </div>
             
+        </div>
+    </section>
+
+    <section class="faq" id="faq" style="background: var(--cream); padding: 5rem 5%;">
+        <div class="section-header">
+            <h2>Frequently Asked Questions</h2>
+            <div class="divider"></div>
+        </div>
+        <div class="faq-list">
+<!-- live:faq -->
+            <details>
+                <summary>How do I order a custom house portrait platter?</summary>
+                <p>Send a clear photo of the home through the inquiry form below, choose your platter shape and size, and tell us about any special details. Eleni hand-paints the portrait and carefully packages it for delivery.</p>
+            </details>
+            <details>
+                <summary>How long does it take?</summary>
+                <p>Each piece takes 2-3 weeks to complete, plus shipping time. If you need it for a particular date, such as a holiday, closing or wedding, mention it in your inquiry.</p>
+            </details>
+            <details>
+                <summary>What kind of photo should I send?</summary>
+                <p>A clear photo of the home. Front views work best, but any angle can work. You can attach photos to the inquiry form or reply to our email with more.</p>
+            </details>
+            <details>
+                <summary>Can you include our name or a date?</summary>
+                <p>Yes. Every platter is signed and dated and includes the family name, so it becomes a truly personal keepsake. Tell us the exact wording you&#39;d like.</p>
+            </details>
+            <details>
+                <summary>What sizes are available and how much do they cost?</summary>
+                <p>9&quot; Plate $105, 11&quot; Plate $130, 15&quot; x 11&quot; Oval $150+, 15&quot; x 11&quot; Rectangle $150+, 14&quot; x 11&quot; Wavy $150+. A small plate stand ($15) or a large platter stand ($20) can be added. Prices are for the hand-painted platter; shipping is extra.</p>
+            </details>
+            <details>
+                <summary>Do you ship nationwide?</summary>
+                <p>Yes, we ship across the US with USPS Priority Mail. Use the shipping estimator in the Pricing section to see the cost to your ZIP code.</p>
+            </details>
+            <details>
+                <summary>Is the platter food-safe?</summary>
+                <p>No. The platters are decorative only: hand wash gently with mild soap and warm water, and don&#39;t put them in the dishwasher or microwave.</p>
+            </details>
+            <details>
+                <summary>What occasions is it good for?</summary>
+                <p>Housewarmings, new homeowners, weddings, anniversaries, realtor closing gifts, or any milestone tied to a special home.</p>
+            </details>
+<!-- /live:faq -->
         </div>
     </section>
 
@@ -1520,22 +1842,26 @@
                     <div class="form-group">
                         <label for="platterOption">Platter Option</label>
                         <select id="platterOption" name="platterOption" required style="width: 100%; padding: 1rem; border: 1px solid var(--beige); background: var(--cream); color: var(--soft-black); font-family: 'Montserrat', sans-serif; font-size: 1rem;">
+<!-- live:platter-options -->
                             <option value="" disabled selected>Select a platter size</option>
-                            <option value='9" Plate'>9" Plate</option>
-                            <option value='11" Plate'>11" Plate</option>
-                            <option value='15" x 11" Oval'>15" x 11" Oval</option>
-                            <option value='15" x 11" Rectangle'>15" x 11" Rectangle</option>
-                            <option value='14" x 11" Wavy'>14" x 11" Wavy</option>
-                        </select>
+                            <option value="9&quot; Plate">9&quot; Plate</option>
+                            <option value="11&quot; Plate">11&quot; Plate</option>
+                            <option value="15&quot; x 11&quot; Oval">15&quot; x 11&quot; Oval</option>
+                            <option value="15&quot; x 11&quot; Rectangle">15&quot; x 11&quot; Rectangle</option>
+                            <option value="14&quot; x 11&quot; Wavy">14&quot; x 11&quot; Wavy</option>
+                        <!-- /live:platter-options -->
+</select>
                     </div>
                     <div class="form-group">
                         <label for="standOption">Stand Option</label>
                         <select id="standOption" name="standOption" required style="width: 100%; padding: 1rem; border: 1px solid var(--beige); background: var(--cream); color: var(--soft-black); font-family: 'Montserrat', sans-serif; font-size: 1rem;">
+<!-- live:stand-options -->
                             <option value="" disabled selected>Select a stand option</option>
-                            <option value="small">Small</option>
-                            <option value="large">Large</option>
+                            <option value="Small Plate Stand">Small Plate Stand (+$15)</option>
+                            <option value="Large Platter Stand">Large Platter Stand (+$20)</option>
                             <option value="none">None</option>
-                        </select>
+                        <!-- /live:stand-options -->
+</select>
                     </div>
                     <div class="form-group">
                         <label for="photos">Upload Photos of Your Home (Optional)</label>
@@ -1645,6 +1971,12 @@
                 mobileMenuToggle.classList.remove('active');
                 mobileMenuToggle.setAttribute('aria-expanded', 'false');
             }
+        });
+
+        // Built-in gallery items (before live content loads, or without it) open the lightbox too
+        document.getElementById('galleryGrid').addEventListener('click', function (e) {
+            const item = e.target.closest('.gallery-item[data-lightbox]');
+            if (item) openLightbox(item.dataset.lightbox, item.dataset.title, item.dataset.title, item.dataset.caption);
         });
 
         // Lightbox functions

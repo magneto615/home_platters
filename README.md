@@ -21,6 +21,7 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 | `images/` | Website images, icons (`apple-touch-icon.png`, `icon-192.png`) and the share image (`social-share.jpg`). |
 | `admin/` | The Orders app. `index.html` (orders, login, push), `site-admin.js` (Edit Website tab, Team page), `push.js` (notifications), `sw.js` (offline helper), `config.js` (public database address and keys). |
 | `supabase/` | Database setup SQL and server functions (see below). `assets/staging-background.jpg` is the AI staging background. |
+| `scripts/refresh-static.mjs`, `.github/workflows/refresh-static.yml` | Daily job that rewrites the built-in content of `index.html` (prices, products, gallery, FAQ, page title/description, structured data for Google) from the live database, between `<!-- live:… -->` markers. |
 | `.github/workflows/keep-awake.yml` | Twice-weekly check that keeps the free database from pausing (see "If the database pauses"). |
 
 ## How an inquiry flows
