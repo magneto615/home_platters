@@ -356,6 +356,15 @@
         const m = (url || "").match(/\/storage\/v1\/object\/public\/site-images\/(.+)$/);
         if (m) await sb.storage.from("site-images").remove([decodeURIComponent(m[1])]);
       },
+      async stagePhoto(image) {
+        const { data, error } = await sb.functions.invoke("stage-photo", { body: { image } });
+        if (error) {
+          let msg = "Staging failed. Try again.";
+          try { msg = (await error.context.json()).error || msg; } catch {}
+          throw new Error(msg);
+        }
+        return data;
+      },
       async manageUsers(body) {
         const { data, error } = await sb.functions.invoke("manage-users", { body });
         if (error) {
@@ -445,6 +454,7 @@
       async uploadSiteImage(blob) { return URL.createObjectURL(blob); },
       async deleteSiteImage() {},
       async savePush() {}, async deletePush() {},
+      async stagePhoto(image) { await new Promise((r) => setTimeout(r, 1500)); return { image }; },
       async manageUsers(body) {
         if (body.action === "list") return { me: "u1", users: [
           { id: "u1", email: "eleni@example.com", pending: false, last_sign_in_at: new Date().toISOString() },

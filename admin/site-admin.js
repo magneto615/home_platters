@@ -54,6 +54,17 @@
     .toggle-row .lbl { font-size: 15px; }
     .toggle-row .hint { display: block; color: var(--muted); font-size: 12px; }
     .danger { color: #B42318 !important; }
+    .stage-box { margin-top: 10px; }
+    .btn-stage { display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px; font-weight: 600; font-size: 13px;
+      letter-spacing: .06em; text-transform: uppercase; cursor: pointer; color: #fff; background: linear-gradient(135deg, #B8935A, #8C6A3E); }
+    .btn-stage:disabled { opacity: .7; }
+    .stage-hint { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+    .stage-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .stage-opt { border: 2px solid var(--line); border-radius: 12px; padding: 4px; background: #fff; cursor: pointer; text-align: center; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .stage-opt img { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 8px; display: block; margin-bottom: 4px; background: var(--beige); }
+    .stage-opt[aria-pressed="true"] { border-color: var(--gold); color: var(--ink); }
+    .stage-actions { display: flex; gap: 8px; margin-top: 8px; }
+    .stage-actions .btn-lite { flex: 1; margin: 0; }
     .form-actions { margin-top: 18px; }
   `;
   document.head.appendChild(css);
@@ -147,6 +158,58 @@
     input.click();
   }
 
+  // ---------- AI staging ----------
+  let stage = null; // { original: {blob,url}, staged: {blob,url} | null, pick: "original"|"staged", busy }
+  const blobToDataUrl = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+  async function dataUrlToBlob(u) { return (await fetch(u)).blob(); }
+
+  function renderStageBox() {
+    const box = $("stage-box"); if (!box || !stage) return;
+    box.classList.remove("hidden");
+    if (stage.busy) {
+      box.innerHTML = `<button type="button" class="btn-stage" disabled>✨ Staging… <span id="stage-secs">0</span>s</button>
+        <p class="stage-hint">Usually 30–90 seconds. Keep the app open.</p>`;
+      return;
+    }
+    if (!stage.staged) {
+      box.innerHTML = `<button type="button" class="btn-stage" data-stage-run>✨ Stage photo on linen background</button>
+        <p class="stage-hint">AI places this plate on the beige linen &amp; eucalyptus background. You'll compare before saving.</p>`;
+      return;
+    }
+    box.innerHTML = `
+      <div class="stage-compare">
+        <button type="button" class="stage-opt" data-stage-pick="original" aria-pressed="${stage.pick === "original"}"><img src="${stage.original.url}" alt="">Original</button>
+        <button type="button" class="stage-opt" data-stage-pick="staged" aria-pressed="${stage.pick === "staged"}"><img src="${stage.staged.url}" alt="">Staged</button>
+      </div>
+      <p class="stage-hint">Check the lettering, names and dates match the original before saving. Tap a photo to choose it.</p>
+      <div class="stage-actions"><button type="button" class="btn-lite" data-stage-run>Try again</button></div>`;
+  }
+  function choose(which) {
+    stage.pick = which;
+    const c = stage[which];
+    pendingImage = { blob: c.blob, previewUrl: c.url };
+    const img = $("img-preview"); img.src = c.url; img.style.display = "";
+    renderStageBox();
+  }
+  async function runStaging() {
+    if (!stage || stage.busy) return;
+    stage.busy = true; renderStageBox();
+    const t0 = Date.now();
+    const timer = setInterval(() => { const s = $("stage-secs"); if (s) s.textContent = Math.round((Date.now() - t0) / 1000); }, 1000);
+    try {
+      const res = await api.stagePhoto(await blobToDataUrl(stage.original.blob));
+      const blob = await dataUrlToBlob(res.image);
+      if (stage.staged) URL.revokeObjectURL(stage.staged.url);
+      stage.staged = { blob, url: URL.createObjectURL(blob) };
+      stage.busy = false;
+      choose("staged");
+      toast("Staged. Compare and choose");
+    } catch (e) {
+      stage.busy = false; renderStageBox();
+      toast(e.message || "Staging failed. Try again.");
+    } finally { clearInterval(timer); }
+  }
+
   async function uploadPending() {
     if (!pendingImage) return null;
     const url = await api.uploadSiteImage(pendingImage.blob);
@@ -237,14 +300,16 @@
   }
   const toggle = (label, hint, name, checked, cls) =>
     `<div class="toggle-row"><span class="lbl">${esc(label)}${hint ? `<span class="hint">${esc(hint)}</span>` : ""}</span>${switchHtml(`name="${name}"`, checked, "", cls)}</div>`;
-  const imageBlock = (url, label) => `
+  const imageBlock = (url, label, staging) => `
     <div class="img-edit">
       <img id="img-preview" src="${esc(imgSrc(url))}" alt="" ${url ? "" : 'style="display:none"'}>
       <button type="button" class="btn-lite" data-pick-image>${esc(label)}</button>
+      ${staging ? `<div class="stage-box hidden" id="stage-box"></div>` : ""}
     </div>`;
 
   function renderForm(kind, id) {
     pendingImage = null;
+    stage = null;
     const isNew = id === "new";
     const table = T[kind];
     const r = kind === "settings" ? data.settings : isNew ? {} : byId(table, id);
@@ -280,7 +345,7 @@
     } else if (kind === "gallery") {
       body = `
         <div class="section">
-          ${imageBlock(r.image_url, r.image_url ? "Change photo" : "Choose photo")}
+          ${imageBlock(r.image_url, r.image_url ? "Change photo" : "Choose photo", true)}
           ${field("Title (large text)", "title", r.title, { placeholder: 'e.g. 15" x 11" Oval' })}
           ${field("Caption (small text)", "caption", r.caption, { placeholder: "e.g. Coastal Ranch Home" })}
           ${field("Photo description", "alt", r.alt, { textarea: true, hint: "helps Google & screen readers", placeholder: "e.g. Colonial home painted on an oval platter" })}
@@ -459,9 +524,15 @@
     const mv = t.closest("[data-move]");
     if (mv) { move(T[mv.dataset.move], mv.dataset.id, Number(mv.dataset.dir)); return; }
     if (t.closest("[data-pick-image]")) {
-      pickImage((url) => { const img = $("img-preview"); img.src = url; img.style.display = ""; });
+      pickImage((url) => {
+        const img = $("img-preview"); img.src = url; img.style.display = "";
+        if ($("stage-box")) { stage = { original: { blob: pendingImage.blob, url }, staged: null, pick: "original", busy: false }; renderStageBox(); }
+      });
       return;
     }
+    if (t.closest("[data-stage-run]")) { runStaging(); return; }
+    const sp = t.closest("[data-stage-pick]");
+    if (sp) { choose(sp.dataset.stagePick); return; }
     if (t.closest("[data-delete]")) { deleteItem(t.closest("form")); }
   });
   view().addEventListener("change", async (e) => {
