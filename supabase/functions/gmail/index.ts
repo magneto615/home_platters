@@ -629,7 +629,8 @@ Deno.serve(async (req) => {
         const sample = { name: (me.user.email ?? "").split("@")[0], platter: "15x11-oval" };
         await sendMail(token, {
           fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: auth.email,
-          subject: "[Test] " + fillTemplate(body.subject ?? s.auto_reply_subject, sample),
+          // the time makes each test its own Gmail conversation (same subjects get grouped)
+          subject: `[Test ${new Date().toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", second: "2-digit" })}] ` + fillTemplate(body.subject ?? s.auto_reply_subject, sample),
           body: fillTemplate(body.body ?? s.auto_reply_body, sample),
           html: autoReplyHtml(fillTemplate(body.body ?? s.auto_reply_body, sample), fillTemplate(body.subject ?? s.auto_reply_subject, sample)),
         });
