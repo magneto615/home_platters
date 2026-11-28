@@ -1,0 +1,50 @@
+-- Home Painted Platters order tracker
+-- Run once in Supabase: SQL Editor -> New query -> paste -> Run.
+
+create table if not exists public.inquiries (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  basin_id    text unique,              -- Basin submission id (prevents duplicates)
+  source      text not null default 'website',  -- website | instagram | email | other
+  name        text,
+  email       text,
+  phone       text,
+  address     text,
+  platter     text,
+  stand       text,
+  message     text,
+  photos      jsonb not null default '[]'::jsonb,  -- array of photo URLs
+  status      text not null default 'new'
+              check (status in ('new','quoted','painting','shipped','delivered','archived')),
+  is_read     boolean not null default false,
+  price       numeric(10,2),
+  tracking    text,
+  notes       text,
+  raw         jsonb                     -- original webhook payload, for reference
+);
+
+create index if not exists inquiries_status_created_idx
+  on public.inquiries (status, created_at desc);
+
+-- keep updated_at current
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$
+begin new.updated_at = now(); return new; end $$;
+
+drop trigger if exists inquiries_touch on public.inquiries;
+create trigger inquiries_touch before update on public.inquiries
+  for each row execute function public.touch_updated_at();
+
+-- Only signed-in users may read/write. Sign-ups are disabled in
+-- Auth settings, so the only signed-in user is the account you create.
+alter table public.inquiries enable row level security;
+
+drop policy if exists "signed-in users manage inquiries" on public.inquiries;
+create policy "signed-in users manage inquiries" on public.inquiries
+  for all to authenticated using (true) with check (true);
+
+-- live updates in the app
+do $$ begin
+  alter publication supabase_realtime add table public.inquiries;
+exception when duplicate_object then null; end $$;

@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Platter Orders</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Orders">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#F8F6F3">
+<link rel="manifest" href="/admin/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+<link rel="icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --cream: #F8F6F3; --beige: #E8E3DD; --line: #E2DCD4; --muted: #8A8178;
+    --ink: #2B2B2B; --ink2: #3C3C3C; --gold: #B8935A; --gold-soft: #F1E8DA;
+    --st-new: #2F6FDE; --st-quoted: #8B5CF6; --st-painting: #C27C0E;
+    --st-shipped: #0E8A7E; --st-delivered: #3F8F3A; --st-archived: #8A8178;
+    --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--cream); color: var(--ink);
+    font: 15px/1.45 Montserrat, -apple-system, system-ui, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  h1, h2, h3 { font-family: "Cormorant Garamond", Georgia, serif; font-weight: 600; margin: 0; }
+  a { color: var(--ink); }
+  .hidden { display: none !important; }
+
+  /* top bar */
+  header { position: sticky; top: 0; z-index: 5; background: rgba(248,246,243,.94);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    padding: calc(var(--safe-t) + 10px) 16px 0; border-bottom: 1px solid var(--line); }
+  .bar { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .bar h1 { font-size: 30px; flex: 1; line-height: 1; }
+  .icon-btn { border: 0; background: none; width: 44px; height: 44px; display: grid;
+    place-items: center; border-radius: 22px; cursor: pointer; }
+  .icon-btn:active { background: var(--beige); }
+  .icon-btn svg { width: 24px; height: 24px; stroke: var(--ink); fill: none; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .search { width: 100%; margin: 6px 0 10px; padding: 10px 14px; border: 1px solid var(--line);
+    border-radius: 12px; background: #fff; font-size: 16px; }
+  .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { border: 0; background: none; padding: 10px 12px 12px; font-size: 13px; font-weight: 500;
+    letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid transparent;
+    white-space: nowrap; cursor: pointer; }
+  .tab[aria-selected="true"] { color: var(--ink); border-color: var(--gold); }
+  .tab .count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px;
+    background: var(--beige); font-size: 11px; line-height: 18px; text-align: center; }
+  .tab[aria-selected="true"] .count { background: var(--gold); color: #fff; }
+
+  main { padding: 8px 16px calc(var(--safe-b) + 96px); max-width: 720px; margin: 0 auto; }
+
+  /* list */
+  .card { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; padding: 14px;
+    margin: 8px 0; background: #fff; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
+  .card:active { background: var(--gold-soft); }
+  .dot { width: 9px; height: 9px; border-radius: 5px; background: var(--st-new); margin-top: 7px; flex: none; }
+  .dot.read { background: transparent; }
+  .card-body { flex: 1; min-width: 0; }
+  .card-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-date { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .card-sub { color: var(--ink2); font-size: 13px; margin-top: 2px; }
+  .card-msg { color: var(--muted); font-size: 13px; margin-top: 4px; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600;
+    letter-spacing: .05em; text-transform: uppercase; padding: 3px 9px; border-radius: 20px;
+    color: var(--c); background: color-mix(in srgb, var(--c) 12%, white); }
+  .empty { text-align: center; color: var(--muted); padding: 60px 20px; }
+  .empty h2 { color: var(--ink2); font-size: 24px; margin-bottom: 6px; }
+
+  /* detail */
+  .detail h2 { font-size: 30px; line-height: 1.1; margin: 8px 0 4px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .section { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; margin: 14px 0; }
+  .section-title { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted); margin: 22px 2px 0; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0;
+    border-bottom: 1px solid var(--line); min-height: 48px; }
+  .row:last-child { border-bottom: 0; }
+  .row .k { color: var(--muted); font-size: 13px; flex: none; }
+  .row .v { text-align: right; overflow-wrap: anywhere; }
+  .row a { color: var(--ink); text-decoration-color: var(--gold); }
+  .msg { white-space: pre-wrap; padding: 12px 0; overflow-wrap: anywhere; }
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
+  .action { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px;
+    background: #fff; border: 1px solid var(--line); border-radius: 14px; font-size: 12px; font-weight: 500;
+    text-decoration: none; color: var(--ink); cursor: pointer; }
+  .action svg { width: 22px; height: 22px; stroke: var(--gold); fill: none; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .action[aria-disabled="true"] { opacity: .4; pointer-events: none; }
+  .steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
+  .step { border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 10px 2px; font-size: 11px;
+    font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); cursor: pointer; }
+  .step.done { color: var(--c); border-color: color-mix(in srgb, var(--c) 35%, white); }
+  .step.on { background: var(--c); color: #fff; border-color: var(--c); }
+  .photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 12px 0; }
+  .photos a { display: block; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--beige); }
+  .photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  label.field { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  label.field:last-child { border-bottom: 0; }
+  label.field span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .input { width: 100%; border: 0; background: none; padding: 4px 0; font-size: 16px; outline: none; }
+  textarea.input { min-height: 84px; resize: vertical; }
+  .link-btn { border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 14px 0;
+    width: 100%; cursor: pointer; font-size: 14px; }
+
+  /* buttons, sheets, toast */
+  .btn { display: block; width: 100%; border: 0; border-radius: 14px; padding: 15px; font-weight: 600;
+    letter-spacing: .08em; text-transform: uppercase; font-size: 13px; background: var(--ink); color: var(--cream);
+    cursor: pointer; }
+  .btn:disabled { opacity: .5; }
+  .fab { position: fixed; right: 20px; bottom: calc(var(--safe-b) + 20px); width: 56px; height: 56px; border-radius: 28px;
+    border: 0; background: var(--ink); box-shadow: 0 6px 20px rgba(0,0,0,.18); display: grid; place-items: center; cursor: pointer; }
+  .fab svg { width: 26px; height: 26px; stroke: var(--cream); stroke-width: 2; fill: none; stroke-linecap: round; }
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: flex-end; }
+  .sheet { background: var(--cream); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 20px 20px 0 0;
+    padding: 18px 16px calc(var(--safe-b) + 18px); max-height: 92vh; overflow-y: auto; }
+  .sheet h2 { font-size: 26px; margin-bottom: 8px; }
+  .toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 90px); transform: translateX(-50%);
+    background: var(--ink); color: var(--cream); padding: 10px 18px; border-radius: 20px; font-size: 14px;
+    z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .banner { background: var(--gold-soft); color: var(--ink2); font-size: 13px; padding: 8px 16px; text-align: center; }
+
+  /* login */
+  .login { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+  .login form { width: 100%; max-width: 360px; text-align: center; }
+  .login img { width: 220px; max-width: 70%; margin-bottom: 18px; }
+  .login h1 { font-size: 28px; margin-bottom: 20px; }
+  .login .input { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; margin-bottom: 10px; }
+  .err { color: #B42318; font-size: 14px; min-height: 20px; margin: 4px 0 10px; }
+</style>
+</head>
+<body>
+<div id="demo-banner" class="banner hidden">Demo mode: sample orders only. Connect Supabase in admin/config.js to go live.</div>
+
+<!-- Login -->
+<section id="login" class="login hidden">
+  <form id="login-form" autocomplete="on">
+    <img src="/images/logo.png" alt="Home Painted Platters">
+    <h1>Orders</h1>
+    <input class="input" id="login-email" type="email" placeholder="Email" autocomplete="username" required>
+    <input class="input" id="login-pass" type="password" placeholder="Password" autocomplete="current-password" required>
+    <div class="err" id="login-err" role="alert"></div>
+    <button class="btn" type="submit">Sign in</button>
+  </form>
+</section>
+
+<!-- App -->
+<div id="app" class="hidden">
+  <header>
+    <div class="bar">
+      <button class="icon-btn hidden" id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h1 id="title">Orders</h1>
+      <button class="icon-btn" id="refresh" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+      <button class="icon-btn" id="menu" aria-label="Sign out"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
+    </div>
+    <div id="list-controls">
+      <input class="search" id="search" type="search" placeholder="Search name, email, address…">
+      <div class="tabs" id="tabs" role="tablist"></div>
+    </div>
+  </header>
+  <main id="view"></main>
+  <button class="fab" id="add" aria-label="Add order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/admin/config.js"></script>
+<script src="/admin/vendor/supabase-2.45.4/supabase.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  // ---------- constants ----------
+  const STATUSES = [
+    { id: "new",       label: "New" },
+    { id: "quoted",    label: "Quoted" },
+    { id: "painting",  label: "Painting" },
+    { id: "shipped",   label: "Shipped" },
+    { id: "delivered", label: "Delivered" },
+    { id: "archived",  label: "Archived" },
+  ];
+  const STATUS = Object.fromEntries(STATUSES.map((s) => [s.id, s]));
+  const TABS = [
+    { id: "inbox",    label: "New",      match: (r) => r.status === "new" },
+    { id: "active",   label: "Active",   match: (r) => ["quoted", "painting", "shipped"].includes(r.status) },
+    { id: "done",     label: "Delivered", match: (r) => r.status === "delivered" },
+    { id: "archived", label: "Archived", match: (r) => r.status === "archived" },
+    { id: "all",      label: "All",      match: (r) => r.status !== "archived" },
+  ];
+  const PLATTERS = ['9" Round', '11" Round', '14" x 11" Wavy', '15" x 11" Rectangle', '15" x 11" Oval'];
+  const PLATTER_LABELS = { "9in-round": '9" Round', "11in-round": '11" Round', "14x11-wavy": '14" x 11" Wavy',
+    "15x11-rectangle": '15" x 11" Rectangle', "15x11-oval": '15" x 11" Oval' };
+  const STAND_LABELS = { small: "Small stand", large: "Large stand", none: "No stand" };
+
+  // ---------- helpers ----------
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const safeUrl = (u) => /^https:\/\//i.test(u || "") || /^\/images\//.test(u || "") ? u : null;
+  const platterLabel = (p) => PLATTER_LABELS[p] || p || "";
+  const standLabel = (s) => STAND_LABELS[(s || "").toLowerCase()] || s || "";
+  const money = (n) => n == null || n === "" ? "" : "$" + Number(n).toFixed(Number(n) % 1 ? 2 : 0);
+  function relDate(iso) {
+    const d = new Date(iso), now = new Date(), mins = (now - d) / 60000;
+    if (mins < 1) return "now";
+    if (mins < 60) return Math.floor(mins) + "m";
+    if (mins < 1440 && d.getDate() === now.getDate()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (mins < 7 * 1440) return d.toLocaleDateString([], { weekday: "short" });
+    return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  }
+  const fullDate = (iso) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  let toastTimer;
+  function toast(msg) {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+  }
+  const pill = (status) => {
+    const s = STATUS[status] || STATUS.new;
+    return `<span class="pill" style="--c:var(--st-${s.id})">${esc(s.label)}</span>`;
+  };
+
+  // ---------- data layer ----------
+  const cfg = window.HPP_CONFIG || {};
+  const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey;
+  let api;
+
+  if (!DEMO) {
+    const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: { persistSession: true, autoRefreshToken: true },
+    });
+    api = {
+      async session() { return (await sb.auth.getSession()).data.session; },
+      async signIn(email, password) {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+      },
+      async signOut() { await sb.auth.signOut(); },
+      async list() {
+        const { data, error } = await sb.from("inquiries")
+          .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes")
+          .order("created_at", { ascending: false }).limit(1000);
+        if (error) throw error; return data;
+      },
+      async update(id, patch) {
+        const { data, error } = await sb.from("inquiries").update(patch).eq("id", id).select().single();
+        if (error) throw error; return data;
+      },
+      async insert(row) {
+        const { data, error } = await sb.from("inquiries").insert(row).select().single();
+        if (error) throw error; return data;
+      },
+      onChange(cb) {
+        sb.channel("inquiries").on("postgres_changes", { event: "*", schema: "public", table: "inquiries" }, cb).subscribe();
+      },
+    };
+  } else {
+    const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+    let rows = [
+      { id: "d1", created_at: ago(2), source: "website", name: "Sarah Mitchell", email: "sarah@example.com", phone: null,
+        address: "42 Maple Lane, Montclair, NJ", platter: "15x11-oval", stand: "large",
+        message: "Hi! We just closed on our first house and I'd love a platter as a surprise for my husband. Our anniversary is Dec 20 — is that possible?",
+        photos: ["/images/smiths.jpg"], status: "new", is_read: false, price: null, tracking: null, notes: null },
+      { id: "d2", created_at: ago(26), source: "instagram", name: "The Okafor Family", email: "okafor@example.com", phone: "201-555-0144",
+        address: "", platter: "11in-round", stand: "small", message: "Saw your post! Housewarming gift for my sister.",
+        photos: [], status: "new", is_read: true, price: null, tracking: null, notes: null },
+      { id: "d3", created_at: ago(80), source: "website", name: "Dan Reyes", email: "dan@example.com", phone: null,
+        address: "9 Harbor View Rd, Sea Girt, NJ", platter: "14x11-wavy", stand: "none", message: "Beach house please, include the dock if you can.",
+        photos: ["/images/fries.jpg"], status: "painting", is_read: true, price: 150, tracking: null, notes: "Include dock + boat" },
+      { id: "d4", created_at: ago(200), source: "website", name: "Linda Park", email: "linda@example.com", phone: null,
+        address: "", platter: "9in-round", stand: "small", message: "Wedding gift.", photos: [], status: "shipped", is_read: true,
+        price: 120, tracking: "9400111899223857264837", notes: null },
+      { id: "d5", created_at: ago(600), source: "website", name: "Tom Bartlett", email: "tom@example.com", phone: null,
+        address: "21 Cobblestone Road", platter: "15x11-rectangle", stand: "large", message: "Our colonial!", photos: ["/images/bartletts.jpg"],
+        status: "delivered", is_read: true, price: 170, tracking: null, notes: "Loved it" },
+    ];
+    api = {
+      async session() { return { demo: true }; },
+      async signIn() {}, async signOut() { location.reload(); },
+      async list() { return rows.map((r) => ({ ...r })); },
+      async update(id, patch) { rows = rows.map((r) => r.id === id ? { ...r, ...patch } : r); return rows.find((r) => r.id === id); },
+      async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
+      onChange() {},
+    };
+  }
+
+  // ---------- state ----------
+  let rows = [];
+  let tab = "inbox";
+  let query = "";
+  try { tab = localStorage.getItem("hpp-tab") || "inbox"; } catch {}
+
+  async function load(quiet) {
+    try {
+      rows = await api.list();
+      // don't redraw an order while a field in it is being edited
+      if (!(route() && document.activeElement?.matches?.("input, textarea, select"))) render();
+      updateBadge();
+    } catch (e) {
+      if (!quiet) toast("Couldn't load orders");
+      console.error(e);
+    }
+  }
+  function updateBadge() {
+    const n = rows.filter((r) => r.status === "new" && !r.is_read).length;
+    try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch {}
+  }
+
+  // ---------- routing ----------
+  const route = () => { const m = location.hash.match(/^#\/o\/(.+)$/); return m ? decodeURIComponent(m[1]) : null; };
+  window.addEventListener("hashchange", render);
+
+  function render() {
+    const id = route();
+    $("back").classList.toggle("hidden", !id);
+    $("list-controls").classList.toggle("hidden", !!id);
+    $("add").classList.toggle("hidden", !!id);
+    $("title").textContent = id ? "" : "Orders";
+    id ? renderDetail(id) : renderList();
+  }
+
+  // ---------- list ----------
+  function renderList() {
+    const q = query.trim().toLowerCase();
+    const searchable = (r) => [r.name, r.email, r.address, r.message, r.notes, platterLabel(r.platter), r.tracking].join(" ").toLowerCase();
+    $("tabs").innerHTML = TABS.map((t) => {
+      const n = rows.filter(t.match).length;
+      return `<button class="tab" role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}">${esc(t.label)}${t.id !== "all" && n ? `<span class="count">${n}</span>` : ""}</button>`;
+    }).join("");
+    const current = TABS.find((t) => t.id === tab) || TABS[0];
+    const list = rows.filter((r) => (q ? searchable(r).includes(q) : current.match(r)));
+    if (!list.length) {
+      $("view").innerHTML = `<div class="empty"><h2>${q ? "No matches" : tab === "inbox" ? "All caught up" : "Nothing here yet"}</h2>
+        <div>${q ? "Try a different search." : tab === "inbox" ? "New inquiries from the website will show up here." : ""}</div></div>`;
+      return;
+    }
+    $("view").innerHTML = list.map((r) => `
+      <button class="card" data-id="${esc(r.id)}">
+        <span class="dot ${r.is_read ? "read" : ""}" aria-label="${r.is_read ? "" : "Unread"}"></span>
+        <span class="card-body">
+          <span class="card-top"><span class="card-name">${esc(r.name || r.email || "No name")}</span><span class="card-date">${esc(relDate(r.created_at))}</span></span>
+          <span class="card-sub">${pill(r.status)}&nbsp; ${esc([platterLabel(r.platter), money(r.price)].filter(Boolean).join(" · "))}</span>
+          ${r.message ? `<span class="card-msg">${esc(r.message)}</span>` : ""}
+        </span>
+      </button>`).join("");
+  }
+
+  $("tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tab]"); if (!b) return;
+    tab = b.dataset.tab; query = ""; $("search").value = "";
+    try { localStorage.setItem("hpp-tab", tab); } catch {}
+    renderList(); window.scrollTo(0, 0);
+  });
+  $("search").addEventListener("input", (e) => { query = e.target.value; renderList(); });
+  $("view").addEventListener("click", (e) => {
+    const c = e.target.closest(".card"); if (c) location.hash = "#/o/" + encodeURIComponent(c.dataset.id);
+  });
+
+  // ---------- detail ----------
+  const ICON = {
+    mail: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+    phone: '<svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
+    map: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  };
+
+  function renderDetail(id) {
+    const r = rows.find((x) => x.id === id);
+    if (!r) { $("view").innerHTML = `<div class="empty"><h2>Not found</h2></div>`; return; }
+    if (!r.is_read) { r.is_read = true; api.update(r.id, { is_read: true }).catch(() => {}); updateBadge(); }
+
+    const subject = encodeURIComponent("Your Home Painted Platter");
+    const greeting = encodeURIComponent(`Hi ${(r.name || "").split(" ")[0] || "there"},\n\n`);
+    const mail = r.email ? `mailto:${encodeURIComponent(r.email)}?subject=${subject}&body=${greeting}` : null;
+    const tel = r.phone ? "tel:" + r.phone.replace(/[^\d+]/g, "") : null;
+    const map = r.address ? "https://maps.apple.com/?q=" + encodeURIComponent(r.address) : null;
+    const track = r.tracking ? "https://tools.usps.com/go/TrackConfirmAction?tLabels=" + encodeURIComponent(r.tracking) : null;
+    const flow = STATUSES.filter((s) => s.id !== "archived");
+    const idx = flow.findIndex((s) => s.id === r.status);
+    const photos = (Array.isArray(r.photos) ? r.photos : []).map(safeUrl).filter(Boolean);
+
+    $("view").innerHTML = `
+      <div class="detail">
+        <h2>${esc(r.name || r.email || "No name")}</h2>
+        <div class="meta">${pill(r.status)}&nbsp; ${esc(fullDate(r.created_at))}${r.source && r.source !== "website" ? " · via " + esc(r.source) : ""}</div>
+
+        <div class="actions">
+          <a class="action" ${mail ? `href="${esc(mail)}"` : 'aria-disabled="true"'}>${ICON.mail}Email</a>
+          <a class="action" ${tel ? `href="${esc(tel)}"` : 'aria-disabled="true"'}>${ICON.phone}Call</a>
+          <a class="action" ${map ? `href="${esc(map)}" target="_blank" rel="noopener"` : 'aria-disabled="true"'}>${ICON.map}Map</a>
+        </div>
+
+        <div class="section-title">Status</div>
+        <div class="steps">${flow.map((s, i) =>
+          `<button class="step ${s.id === r.status ? "on" : i < idx ? "done" : ""}" style="--c:var(--st-${s.id})" data-status="${s.id}">${esc(s.label)}</button>`).join("")}</div>
+
+        <div class="section-title">Order</div>
+        <div class="section">
+          ${r.platter ? `<div class="row"><span class="k">Platter</span><span class="v">${esc(platterLabel(r.platter))}</span></div>` : ""}
+          ${r.stand ? `<div class="row"><span class="k">Stand</span><span class="v">${esc(standLabel(r.stand))}</span></div>` : ""}
+          ${r.email ? `<div class="row"><span class="k">Email</span><span class="v"><a href="${esc(mail)}">${esc(r.email)}</a></span></div>` : ""}
+          ${r.phone ? `<div class="row"><span class="k">Phone</span><span class="v"><a href="${esc(tel)}">${esc(r.phone)}</a></span></div>` : ""}
+          ${r.address ? `<div class="row"><span class="k">Address</span><span class="v"><a href="${esc(map)}" target="_blank" rel="noopener">${esc(r.address)}</a></span></div>` : ""}
+        </div>
+
+        ${r.message ? `<div class="section-title">Message</div><div class="section"><div class="msg">${esc(r.message)}</div></div>` : ""}
+
+        ${photos.length ? `<div class="section-title">Photos (${photos.length})</div>
+          <div class="section"><div class="photos">${photos.map((u) =>
+            `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div></div>` : ""}
+
+        <div class="section-title">Details</div>
+        <div class="section">
+          <label class="field"><span>Price</span><input class="input" data-field="price" inputmode="decimal" placeholder="$0" value="${esc(r.price ?? "")}"></label>
+          <label class="field"><span>Tracking number${track ? ` · <a href="${esc(track)}" target="_blank" rel="noopener">Track on USPS</a>` : ""}</span>
+            <input class="input" data-field="tracking" placeholder="Add when shipped" value="${esc(r.tracking ?? "")}"></label>
+          <label class="field"><span>Notes</span><textarea class="input" data-field="notes" placeholder="Private notes">${esc(r.notes ?? "")}</textarea></label>
+        </div>
+
+        <button class="link-btn" data-archive>${r.status === "archived" ? "Restore to New" : "Archive"}</button>
+      </div>`;
+    window.scrollTo(0, 0);
+  }
+
+  async function save(id, patch, msg) {
+    try {
+      const updated = await api.update(id, patch);
+      rows = rows.map((r) => (r.id === id ? { ...r, ...updated } : r));
+      if (msg) toast(msg);
+      updateBadge();
+      return true;
+    } catch (e) { console.error(e); toast("Couldn't save. Check your connection."); return false; }
+  }
+
+  $("view").addEventListener("click", async (e) => {
+    const id = route(); if (!id) return;
+    const step = e.target.closest("[data-status]");
+    if (step) { if (await save(id, { status: step.dataset.status }, "Marked " + STATUS[step.dataset.status].label)) renderDetail(id); return; }
+    if (e.target.closest("[data-archive]")) {
+      const r = rows.find((x) => x.id === id);
+      const to = r.status === "archived" ? "new" : "archived";
+      if (await save(id, { status: to }, to === "archived" ? "Archived" : "Restored")) history.back();
+    }
+  });
+  $("view").addEventListener("change", async (e) => {
+    const f = e.target.dataset?.field; const id = route(); if (!f || !id) return;
+    let v = e.target.value.trim();
+    if (f === "price") {
+      v = v.replace(/[$,\s]/g, "");
+      if (v && isNaN(Number(v))) { toast("Price should be a number"); return; }
+      v = v ? Number(v) : null;
+    } else v = v || null;
+    if (await save(id, { [f]: v }, "Saved") && f === "tracking") renderDetail(id);
+  });
+
+  $("back").addEventListener("click", () => { location.hash = ""; });
+  $("refresh").addEventListener("click", () => load().then(() => toast("Up to date")));
+  $("menu").addEventListener("click", async () => {
+    if (confirm("Sign out?")) { await api.signOut(); location.hash = ""; showLogin(); }
+  });
+
+  // ---------- add order ----------
+  $("add").addEventListener("click", () => {
+    const bg = document.createElement("div");
+    bg.className = "sheet-bg";
+    bg.innerHTML = `
+      <form class="sheet" autocomplete="off">
+        <h2>New order</h2>
+        <div class="section">
+          <label class="field"><span>Name</span><input class="input" name="name" required></label>
+          <label class="field"><span>Email</span><input class="input" name="email" type="email"></label>
+          <label class="field"><span>Phone</span><input class="input" name="phone" type="tel"></label>
+          <label class="field"><span>Came from</span><select class="input" name="source">
+            <option value="instagram">Instagram</option><option value="email">Email</option>
+            <option value="in person">In person</option><option value="other">Other</option></select></label>
+          <label class="field"><span>Platter</span><select class="input" name="platter"><option value="">Not decided</option>
+            ${PLATTERS.map((p) => `<option>${esc(p)}</option>`).join("")}</select></label>
+          <label class="field"><span>Details</span><textarea class="input" name="message"></textarea></label>
+        </div>
+        <button class="btn" type="submit">Add order</button>
+        <button class="link-btn" type="button" data-cancel>Cancel</button>
+      </form>`;
+    document.body.appendChild(bg);
+    const close = () => bg.remove();
+    bg.addEventListener("click", (e) => { if (e.target === bg || e.target.closest("[data-cancel]")) close(); });
+    bg.querySelector("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target));
+      for (const k in fd) fd[k] = fd[k].trim() || null;
+      e.target.querySelector(".btn").disabled = true;
+      try {
+        const r = await api.insert({ ...fd, status: "new", is_read: true });
+        rows.unshift(r); close(); location.hash = "#/o/" + encodeURIComponent(r.id); toast("Order added");
+      } catch (err) { console.error(err); toast("Couldn't add order"); e.target.querySelector(".btn").disabled = false; }
+    });
+  });
+
+  // ---------- auth / boot ----------
+  function showLogin() { $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+  function showApp() { $("login").classList.add("hidden"); $("app").classList.remove("hidden"); render(); load(); }
+
+  $("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("login-err").textContent = "";
+    const btn = e.target.querySelector("button"); btn.disabled = true;
+    try { await api.signIn($("login-email").value.trim(), $("login-pass").value); showApp(); }
+    catch { $("login-err").textContent = "That email and password didn't match."; }
+    finally { btn.disabled = false; }
+  });
+
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").classList.contains("hidden")) load(true); });
+
+  (async () => {
+    if (DEMO) $("demo-banner").classList.remove("hidden");
+    api.onChange(() => load(true));
+    (await api.session()) ? showApp() : showLogin();
+  })();
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/" }).catch(() => {});
+})();
+</script>
+</body>
+</html>
