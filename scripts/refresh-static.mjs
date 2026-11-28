@@ -102,7 +102,7 @@ function build({ products, addons, gallery, settings }) {
     { "@type": "Organization", "@id": `${SITE}/#org`, name: "Home Painted Platters", url: `${SITE}/`,
       logo: `${SITE}/images/logo.png`, email: "order@homepaintedplatters.com",
       founder: { "@type": "Person", name: "Eleni Tadejevic" },
-      sameAs: ["https://instagram.com/homepaintedplatters"] },
+      sameAs: ["https://instagram.com/homepaintedplatters", "https://www.pinterest.com/homepaintedplatters/"] },
     { "@type": "WebSite", "@id": `${SITE}/#website`, url: `${SITE}/`, name: "Home Painted Platters", publisher: { "@id": `${SITE}/#org` } },
     ...products.filter((p) => p.price != null).map((p) => ({
       "@type": "Product",
