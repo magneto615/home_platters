@@ -292,8 +292,7 @@ async function newInquiryAlert(inquiryId: string) {
     line("Platter", PLATTERS[inq.platter] ?? inq.platter) + line("Stand", inq.stand) +
     `Photos: ${photos ? `${photos} (view them in the app)` : "none"}\n` +
     (inq.message ? `\nMessage:\n${inq.message}\n` : "") +
-    `\nOpen this order in the app:\n${APP_URL}#/o/${encodeURIComponent(inq.id)}\n\n` +
-    `Reply to this email to answer ${niceFirstName(inq.name)} directly.`;
+    `\nReply to this email to answer ${niceFirstName(inq.name)} directly.`;
   const token = await accessToken(auth);
   await sendMail(token, {
     fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: to.join(", "),
