@@ -56,7 +56,15 @@
     background: var(--beige); font-size: 11px; line-height: 18px; text-align: center; }
   .tab[aria-selected="true"] .count { background: var(--gold); color: #fff; }
 
-  main { padding: 8px 16px calc(var(--safe-b) + 96px); max-width: 720px; margin: 0 auto; }
+  main { padding: 8px 16px calc(var(--safe-b) + 150px); max-width: 720px; margin: 0 auto; }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; justify-content: center;
+    background: rgba(248,246,243,.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
+  .tabbar button { flex: 1; max-width: 220px; border: 0; background: none; padding: 8px 0 10px; display: flex; flex-direction: column;
+    align-items: center; gap: 2px; font-size: 11px; font-weight: 500; color: var(--muted); cursor: pointer; }
+  .tabbar svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .tabbar button[aria-current="page"] { color: var(--ink); }
+  .tabbar button[aria-current="page"] svg { stroke: var(--gold); }
 
   /* list */
   .card { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; padding: 14px;
@@ -118,14 +126,14 @@
     letter-spacing: .08em; text-transform: uppercase; font-size: 13px; background: var(--ink); color: var(--cream);
     cursor: pointer; }
   .btn:disabled { opacity: .5; }
-  .fab { position: fixed; right: 20px; bottom: calc(var(--safe-b) + 20px); width: 56px; height: 56px; border-radius: 28px;
+  .fab { position: fixed; right: 20px; bottom: calc(var(--safe-b) + 76px); width: 56px; height: 56px; border-radius: 28px;
     border: 0; background: var(--ink); box-shadow: 0 6px 20px rgba(0,0,0,.18); display: grid; place-items: center; cursor: pointer; }
   .fab svg { width: 26px; height: 26px; stroke: var(--cream); stroke-width: 2; fill: none; stroke-linecap: round; }
   .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: flex-end; }
   .sheet { background: var(--cream); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 20px 20px 0 0;
     padding: 18px 16px calc(var(--safe-b) + 18px); max-height: 92vh; overflow-y: auto; }
   .sheet h2 { font-size: 26px; margin-bottom: 8px; }
-  .toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 90px); transform: translateX(-50%);
+  .toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 140px); transform: translateX(-50%);
     background: var(--ink); color: var(--cream); padding: 10px 18px; border-radius: 20px; font-size: 14px;
     z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -180,6 +188,10 @@
   </header>
   <main id="view"></main>
   <button class="fab" id="add" aria-label="Add order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <nav class="tabbar" aria-label="Sections">
+    <button data-go="#/" id="nav-orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders</button>
+    <button data-go="#/site" id="nav-site"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h8"/></svg>Website</button>
+  </nav>
 </div>
 
 <div class="toast" id="toast" role="status"></div>
@@ -265,6 +277,32 @@
         const { error } = await sb.auth.updateUser({ password });
         if (error) throw error;
       },
+      async siteList(table) {
+        let q = sb.from(table).select("*");
+        if (table !== "site_settings") q = q.order("sort", { ascending: true });
+        const { data, error } = await q;
+        if (error) throw error; return data;
+      },
+      async siteSave(table, row) {
+        const { data, error } = row.id
+          ? await sb.from(table).update(row).eq("id", row.id).select().single()
+          : await sb.from(table).insert(row).select().single();
+        if (error) throw error; return data;
+      },
+      async siteDelete(table, id) {
+        const { error } = await sb.from(table).delete().eq("id", id);
+        if (error) throw error;
+      },
+      async uploadSiteImage(blob) {
+        const path = `uploads/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        const { error } = await sb.storage.from("site-images").upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
+        if (error) throw error;
+        return sb.storage.from("site-images").getPublicUrl(path).data.publicUrl;
+      },
+      async deleteSiteImage(url) {
+        const m = (url || "").match(/\/storage\/v1\/object\/public\/site-images\/(.+)$/);
+        if (m) await sb.storage.from("site-images").remove([decodeURIComponent(m[1])]);
+      },
       async photoUrls(paths) {
         const { data, error } = await sb.storage.from("inquiry-photos").createSignedUrls(paths, 3600);
         if (error) throw error;
@@ -308,11 +346,34 @@
         address: "21 Cobblestone Road", platter: "15x11-rectangle", stand: "large", message: "Our colonial!", photos: ["/images/bartletts.jpg"],
         status: "delivered", is_read: true, price: 170, tracking: null, notes: "Loved it" },
     ];
+    const demoSite = {
+      site_products: [
+        { id: "p1", sort: 10, name: '9" Plate', price: 105, price_suffix: "", tagline: null, description: "Charming compact size for smaller spaces", options: ['9" Round'], shipping_size: "8", sold_out: false, visible: true },
+        { id: "p2", sort: 20, name: '11" Plate', price: 130, price_suffix: "", tagline: null, description: "Perfect for smaller homes or as part of a collection", options: ['11" Round'], shipping_size: "11", sold_out: false, visible: true },
+        { id: "p3", sort: 30, name: "Large Platter", price: 150, price_suffix: "", tagline: "Oval · Rectangle · Wavy", description: "Showcases intricate architectural details beautifully", options: ['15" x 11" Oval', '15" x 11" Rectangle', '14" x 11" Wavy'], shipping_size: "15", sold_out: false, visible: true },
+      ],
+      site_addons: [
+        { id: "a1", sort: 10, name: "Small Plate Stand", price: 15, sold_out: false, visible: true },
+        { id: "a2", sort: 20, name: "Large Platter Stand", price: 20, sold_out: true, visible: true },
+      ],
+      site_gallery: ["bartletts", "fries", "god-bless", "brodys", "smiths", "diamante"].map((n, i) =>
+        ({ id: "g" + i, sort: (i + 1) * 10, image_url: `/images/${n}-full.jpg`, title: ['15" x 11" Rectangular', '15" x 11" Oval', '9" Round', '11" Round', '14" x 11" Wavy', '15" x 11" Oval'][i], caption: "Sample caption", alt: "", visible: true })),
+      site_settings: [{ id: 1, banner_text: "", lead_time: "2-3 weeks", hero_image_url: "/images/group-plates.jpg" }],
+    };
     api = {
       async session() { return { demo: true }; },
       async signIn() {}, async signOut() { location.reload(); },
       async resetPassword() {}, async setPassword() {},
       async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
+      async siteList(table) { return (demoSite[table] || []).map((r) => ({ ...r })); },
+      async siteSave(table, row) {
+        const list = demoSite[table];
+        if (row.id) { const i = list.findIndex((r) => r.id === row.id); list[i] = { ...list[i], ...row }; return { ...list[i] }; }
+        const r = { ...row, id: "s" + Date.now() + Math.random() }; list.push(r); return { ...r };
+      },
+      async siteDelete(table, id) { demoSite[table] = demoSite[table].filter((r) => r.id !== id); },
+      async uploadSiteImage(blob) { return URL.createObjectURL(blob); },
+      async deleteSiteImage() {},
       async list() { return rows.map((r) => ({ ...r })); },
       async update(id, patch) { rows = rows.map((r) => r.id === id ? { ...r, ...patch } : r); return rows.find((r) => r.id === id); },
       async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
@@ -347,6 +408,18 @@
   window.addEventListener("hashchange", render);
 
   function render() {
+    const h = location.hash;
+    const inSite = h.startsWith("#/site");
+    $("nav-orders").toggleAttribute("aria-current", !inSite); if (!inSite) $("nav-orders").setAttribute("aria-current", "page");
+    $("nav-site").toggleAttribute("aria-current", inSite); if (inSite) $("nav-site").setAttribute("aria-current", "page");
+    if (inSite) {
+      $("back").classList.toggle("hidden", h === "#/site");
+      $("list-controls").classList.add("hidden");
+      $("add").classList.add("hidden");
+      $("title").textContent = h === "#/site" ? "Website" : "";
+      if (window.HPP_SITE) window.HPP_SITE.render(h);
+      return;
+    }
     const id = route();
     $("back").classList.toggle("hidden", !id);
     $("list-controls").classList.toggle("hidden", !!id);
@@ -504,7 +577,12 @@
     if (await save(id, { [f]: v }, "Saved") && f === "tracking") renderDetail(id);
   });
 
-  $("back").addEventListener("click", () => { location.hash = ""; });
+  $("back").addEventListener("click", () => { location.hash = location.hash.startsWith("#/site/") ? "#/site" : ""; });
+  document.querySelector(".tabbar").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-go]"); if (!b) return;
+    location.hash = b.dataset.go === "#/" ? "" : b.dataset.go;
+    if (b.dataset.go === "#/") render();
+  });
   $("refresh").addEventListener("click", () => load().then(() => toast("Up to date")));
   $("menu").addEventListener("click", async () => {
     if (confirm("Sign out?")) { await api.signOut(); location.hash = ""; showLogin(); }
@@ -588,8 +666,11 @@
     else showLogin();
   })();
 
+  window.HPP_ADMIN = { api, esc, toast, money, $, rerender: render };
+
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/" }).catch(() => {});
 })();
 </script>
+<script src="/admin/site-admin.js"></script>
 </body>
 </html>

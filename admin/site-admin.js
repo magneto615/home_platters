@@ -1,0 +1,410 @@
+// Website tab: edit products, add-ons, gallery photos and general settings.
+// Changes are saved to the database and appear on the public site right away.
+(() => {
+  "use strict";
+  const A = window.HPP_ADMIN;
+  if (!A) return;
+  const { api, esc, toast, money, $ } = A;
+
+  const T = { product: "site_products", addon: "site_addons", gallery: "site_gallery" };
+  const SHIP = [["8", 'Small box (9")'], ["11", 'Medium box (11")'], ["15", 'Large box (14"–15")']];
+  let data = null;          // { site_products, site_addons, site_gallery, settings }
+  let pendingImage = null;  // { blob, previewUrl } chosen in an edit form, uploaded on Save
+
+  // ---------- styles ----------
+  const css = document.createElement("style");
+  css.textContent = `
+    .site-note { color: var(--muted); font-size: 13px; margin: 6px 2px 4px; }
+    .site-note a { color: var(--ink); }
+    .srow { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); min-height: 56px; }
+    .srow:last-child { border-bottom: 0; }
+    .srow-main { flex: 1; min-width: 0; cursor: pointer; }
+    .srow-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .srow-sub { color: var(--muted); font-size: 13px; }
+    .srow-sub .so { color: #B42318; font-weight: 600; }
+    .srow-sub .hid { color: var(--muted); font-style: italic; }
+    .mini { border: 1px solid var(--line); background: #fff; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; cursor: pointer; flex: none; }
+    .mini:disabled { opacity: .3; }
+    .mini svg { width: 16px; height: 16px; stroke: var(--ink); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .add-row { display: block; width: 100%; border: 0; background: none; padding: 14px 0; text-align: left; color: var(--gold);
+      font-weight: 600; cursor: pointer; font-size: 14px; }
+    .switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; flex: none; font-size: 12px; color: var(--muted); }
+    .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .switch .track { width: 46px; height: 28px; border-radius: 14px; background: var(--beige); position: relative; transition: background .15s; flex: none; }
+    .switch .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .15s; }
+    .switch input:checked + .track { background: #B42318; }
+    .switch.green input:checked + .track { background: var(--st-delivered); }
+    .switch input:checked + .track::after { transform: translateX(18px); }
+    .switch input:focus-visible + .track { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .ggrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 12px 0; }
+    .gcard { background: var(--cream); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+    .gcard img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; cursor: pointer; background: var(--beige); }
+    .gcard.hidden-item img { opacity: .35; }
+    .gcard-body { padding: 8px 10px; }
+    .gcard-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gcard-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+    .img-edit { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .img-edit img { width: 100%; max-height: 320px; object-fit: contain; background: var(--beige); border-radius: 10px; display: block; }
+    .img-edit .btn-lite { margin-top: 10px; }
+    .btn-lite { display: block; width: 100%; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 12px; font-weight: 600;
+      font-size: 13px; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: center; }
+    .toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .toggle-row:last-child { border-bottom: 0; }
+    .toggle-row .lbl { font-size: 15px; }
+    .toggle-row .hint { display: block; color: var(--muted); font-size: 12px; }
+    .danger { color: #B42318 !important; }
+    .form-actions { margin-top: 18px; }
+  `;
+  document.head.appendChild(css);
+
+  // ---------- helpers ----------
+  const icon = {
+    up: '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>',
+    down: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+  };
+  const view = () => $("view");
+  const byId = (table, id) => data[table].find((r) => String(r.id) === String(id));
+  const isOwnImage = (u) => /\/storage\/v1\/object\/public\/site-images\//.test(u || "");
+  const imgSrc = (u) => (/^https:\/\//i.test(u || "") || /^(\/|blob:)/.test(u || "") ? u : "");
+  const switchHtml = (attrs, checked, label, cls = "") =>
+    `<label class="switch ${cls}">${label ? `<span>${esc(label)}</span>` : ""}<input type="checkbox" ${attrs} ${checked ? "checked" : ""}><span class="track"></span></label>`;
+  const parsePrice = (v) => {
+    v = String(v || "").replace(/[$,\s]/g, "");
+    if (!v) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) throw new Error("Price should be a number, like 150");
+    return n;
+  };
+
+  async function loadData(force) {
+    if (data && !force) return data;
+    const [p, a, g, s] = await Promise.all(["site_products", "site_addons", "site_gallery", "site_settings"].map((t) => api.siteList(t)));
+    data = { site_products: p, site_addons: a, site_gallery: g, settings: s[0] || { id: 1 } };
+    return data;
+  }
+
+  async function save(table, row, msg) {
+    const saved = await api.siteSave(table, row);
+    if (table === "site_settings") data.settings = saved;
+    else {
+      const i = data[table].findIndex((r) => r.id === saved.id);
+      if (i >= 0) data[table][i] = saved; else data[table].push(saved);
+      data[table].sort((x, y) => (x.sort ?? 0) - (y.sort ?? 0));
+    }
+    if (msg) toast(msg);
+    return saved;
+  }
+
+  async function move(table, id, dir) {
+    const list = data[table].slice();
+    const i = list.findIndex((r) => String(r.id) === String(id));
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    const changes = [];
+    list.forEach((r, k) => { const s = (k + 1) * 10; if (r.sort !== s) { r.sort = s; changes.push({ id: r.id, sort: s }); } });
+    data[table] = list;
+    renderOverview();
+    try { await Promise.all(changes.map((c) => api.siteSave(table, c))); toast("Order updated"); }
+    catch (e) { console.error(e); toast("Couldn't save the new order"); await loadData(true); renderOverview(); }
+  }
+
+  // Resize to max 1600px and convert to JPEG so the website stays fast.
+  async function prepareImage(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const max = 1600;
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * s);
+      c.height = Math.round(img.naturalHeight * s);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.84));
+      if (!blob) throw new Error("convert failed");
+      return blob;
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  function pickImage(onPicked) {
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = "image/*";
+    input.onchange = async () => {
+      const f = input.files && input.files[0]; if (!f) return;
+      toast("Preparing photo…");
+      try {
+        const blob = await prepareImage(f);
+        if (pendingImage) URL.revokeObjectURL(pendingImage.previewUrl);
+        pendingImage = { blob, previewUrl: URL.createObjectURL(blob) };
+        onPicked(pendingImage.previewUrl);
+      } catch (e) { console.error(e); toast("That photo couldn't be opened. Try a JPG or PNG."); }
+    };
+    input.click();
+  }
+
+  async function uploadPending() {
+    if (!pendingImage) return null;
+    const url = await api.uploadSiteImage(pendingImage.blob);
+    URL.revokeObjectURL(pendingImage.previewUrl);
+    pendingImage = null;
+    return url;
+  }
+
+  // ---------- overview ----------
+  function renderOverview() {
+    const p = data.site_products, a = data.site_addons, g = data.site_gallery, s = data.settings;
+    const status = (r) => [
+      r.sold_out ? '<span class="so">Sold out</span>' : "",
+      r.visible === false ? '<span class="hid">Hidden</span>' : "",
+    ].filter(Boolean).join(" · ");
+    const row = (kind, r, i, list, sub) => `
+      <div class="srow">
+        <div class="srow-main" data-edit="${kind}" data-id="${esc(r.id)}">
+          <div class="srow-name">${esc(r.name || "Untitled")}</div>
+          <div class="srow-sub">${[sub, status(r)].filter(Boolean).join(" · ")}</div>
+        </div>
+        ${switchHtml(`data-soldout="${kind}" data-id="${esc(r.id)}" aria-label="Sold out"`, r.sold_out, "Sold out")}
+        <button class="mini" data-move="${kind}" data-id="${esc(r.id)}" data-dir="-1" aria-label="Move up" ${i === 0 ? "disabled" : ""}>${icon.up}</button>
+        <button class="mini" data-move="${kind}" data-id="${esc(r.id)}" data-dir="1" aria-label="Move down" ${i === list.length - 1 ? "disabled" : ""}>${icon.down}</button>
+      </div>`;
+
+    view().innerHTML = `
+      <p class="site-note">Changes show on <a href="/" target="_blank" rel="noopener">homepaintedplatters.com</a> as soon as you save.</p>
+
+      <div class="section-title">Products &amp; prices</div>
+      <div class="section">
+        ${p.map((r, i) => row("product", r, i, p, esc(money(r.price) + (r.price_suffix || "")))).join("")}
+        <button class="add-row" data-new="product">+ Add product</button>
+      </div>
+
+      <div class="section-title">Stands &amp; add-ons</div>
+      <div class="section">
+        ${a.map((r, i) => row("addon", r, i, a, esc(money(r.price)))).join("")}
+        <button class="add-row" data-new="addon">+ Add item</button>
+      </div>
+
+      <div class="section-title">Gallery photos (${g.filter((x) => x.visible !== false).length} showing)</div>
+      <div class="section">
+        <div class="ggrid">
+          ${g.map((r, i) => `
+            <div class="gcard ${r.visible === false ? "hidden-item" : ""}">
+              <img src="${esc(imgSrc(r.image_url))}" alt="" loading="lazy" data-edit="gallery" data-id="${esc(r.id)}">
+              <div class="gcard-body">
+                <div class="gcard-title">${esc(r.title || r.caption || "No title")}${r.visible === false ? " (hidden)" : ""}</div>
+                <div class="gcard-actions">
+                  <button class="mini" data-move="gallery" data-id="${esc(r.id)}" data-dir="-1" aria-label="Move earlier" ${i === 0 ? "disabled" : ""}>${icon.up}</button>
+                  <button class="mini" data-move="gallery" data-id="${esc(r.id)}" data-dir="1" aria-label="Move later" ${i === g.length - 1 ? "disabled" : ""}>${icon.down}</button>
+                </div>
+              </div>
+            </div>`).join("")}
+        </div>
+        <button class="add-row" data-new="gallery">+ Add photo</button>
+      </div>
+
+      <div class="section-title">General</div>
+      <div class="section">
+        <div class="srow"><div class="srow-main" data-edit="settings">
+          <div class="srow-name">Announcement, lead time &amp; main photo</div>
+          <div class="srow-sub">${s.banner_text ? "Banner: " + esc(s.banner_text) : "No banner"} · ${esc(s.lead_time || "")}</div>
+        </div></div>
+      </div>`;
+  }
+
+  // ---------- edit forms ----------
+  function field(label, name, value, opts = {}) {
+    const v = esc(value ?? "");
+    const ph = opts.placeholder ? ` placeholder="${esc(opts.placeholder)}"` : "";
+    const hint = opts.hint ? ` <em style="font-style:normal">· ${esc(opts.hint)}</em>` : "";
+    const input = opts.textarea
+      ? `<textarea class="input" name="${name}"${ph}>${v}</textarea>`
+      : `<input class="input" name="${name}" value="${v}"${ph}${opts.inputmode ? ` inputmode="${opts.inputmode}"` : ""}>`;
+    return `<label class="field"><span>${esc(label)}${hint}</span>${input}</label>`;
+  }
+  const toggle = (label, hint, name, checked, cls) =>
+    `<div class="toggle-row"><span class="lbl">${esc(label)}${hint ? `<span class="hint">${esc(hint)}</span>` : ""}</span>${switchHtml(`name="${name}"`, checked, "", cls)}</div>`;
+  const imageBlock = (url, label) => `
+    <div class="img-edit">
+      <img id="img-preview" src="${esc(imgSrc(url))}" alt="" ${url ? "" : 'style="display:none"'}>
+      <button type="button" class="btn-lite" data-pick-image>${esc(label)}</button>
+    </div>`;
+
+  function renderForm(kind, id) {
+    pendingImage = null;
+    const isNew = id === "new";
+    const table = T[kind];
+    const r = kind === "settings" ? data.settings : isNew ? {} : byId(table, id);
+    if (!r) { view().innerHTML = `<div class="empty"><h2>Not found</h2></div>`; return; }
+
+    let body = "";
+    if (kind === "product") {
+      body = `
+        <div class="section">
+          ${field("Name", "name", r.name, { placeholder: 'e.g. 9" Plate' })}
+          ${field("Price", "price", r.price, { placeholder: "$0", inputmode: "decimal" })}
+          ${toggle('Show "+" after the price', "For prices that can go up, like $150+", "price_plus", r.price_suffix === "+", "green")}
+          ${field("Short line (gold text)", "tagline", r.tagline, { placeholder: "e.g. Oval · Rectangle · Wavy", hint: "optional" })}
+          ${field("Description", "description", r.description, { textarea: true })}
+          ${field("Choices in the order form", "options", (r.options || []).join("\n"), { textarea: true, hint: "one per line", placeholder: '15" x 11" Oval\n15" x 11" Rectangle' })}
+          <label class="field"><span>Shipping box (for the shipping estimator)</span>
+            <select class="input" name="shipping_size">${SHIP.map(([v, l]) => `<option value="${v}" ${String(r.shipping_size || "15") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+        </div>
+        <div class="section">
+          ${toggle("Sold out", "Still shown, but can't be picked in the order form", "sold_out", r.sold_out)}
+          ${toggle("Show on website", "", "visible", r.visible !== false, "green")}
+        </div>`;
+    } else if (kind === "addon") {
+      body = `
+        <div class="section">
+          ${field("Name", "name", r.name, { placeholder: "e.g. Small Plate Stand" })}
+          ${field("Price", "price", r.price, { placeholder: "$0", inputmode: "decimal" })}
+        </div>
+        <div class="section">
+          ${toggle("Sold out", "", "sold_out", r.sold_out)}
+          ${toggle("Show on website", "", "visible", r.visible !== false, "green")}
+        </div>`;
+    } else if (kind === "gallery") {
+      body = `
+        <div class="section">
+          ${imageBlock(r.image_url, r.image_url ? "Change photo" : "Choose photo")}
+          ${field("Title (large text)", "title", r.title, { placeholder: 'e.g. 15" x 11" Oval' })}
+          ${field("Caption (small text)", "caption", r.caption, { placeholder: "e.g. Coastal Ranch Home" })}
+          ${field("Photo description", "alt", r.alt, { textarea: true, hint: "helps Google & screen readers", placeholder: "e.g. Colonial home painted on an oval platter" })}
+        </div>
+        <div class="section">${toggle("Show on website", "", "visible", r.visible !== false, "green")}</div>`;
+    } else {
+      body = `
+        <div class="section">
+          ${field("Announcement banner", "banner_text", r.banner_text, { textarea: true, hint: "leave empty for none", placeholder: "e.g. Order by Dec 1 for Christmas delivery!" })}
+          ${field("How long each piece takes", "lead_time", r.lead_time, { placeholder: "2-3 weeks" })}
+        </div>
+        <div class="section-title">Main photo (top of the website)</div>
+        <div class="section">${imageBlock(r.hero_image_url, "Change main photo")}</div>`;
+    }
+
+    const titles = { product: "Product", addon: "Stand / add-on", gallery: "Gallery photo", settings: "General" };
+    view().innerHTML = `
+      <form class="detail" id="site-form" data-kind="${kind}" data-id="${esc(isNew ? "" : r.id)}" autocomplete="off">
+        <h2>${isNew ? "New " + titles[kind].toLowerCase() : esc(kind === "settings" ? "General" : (r.name || r.title || titles[kind]))}</h2>
+        ${body}
+        <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+        ${!isNew && kind !== "settings" ? `<button type="button" class="link-btn danger" data-delete>Delete</button>` : ""}
+      </form>`;
+    window.scrollTo(0, 0);
+  }
+
+  async function submitForm(form) {
+    const kind = form.dataset.kind, id = form.dataset.id;
+    const f = Object.fromEntries(new FormData(form));
+    const checked = (n) => !!form.querySelector(`[name="${n}"]`)?.checked;
+    const btn = form.querySelector('button[type="submit"]');
+    let row;
+    try {
+      if (kind === "product") {
+        if (!f.name.trim()) throw new Error("Please enter a name");
+        row = {
+          name: f.name.trim(), price: parsePrice(f.price), price_suffix: checked("price_plus") ? "+" : "",
+          tagline: f.tagline.trim() || null, description: f.description.trim() || null,
+          options: f.options.split("\n").map((s) => s.trim()).filter(Boolean),
+          shipping_size: f.shipping_size, sold_out: checked("sold_out"), visible: checked("visible"),
+        };
+      } else if (kind === "addon") {
+        if (!f.name.trim()) throw new Error("Please enter a name");
+        row = { name: f.name.trim(), price: parsePrice(f.price), sold_out: checked("sold_out"), visible: checked("visible") };
+      } else if (kind === "gallery") {
+        if (!id && !pendingImage) throw new Error("Please choose a photo");
+        row = { title: f.title.trim() || null, caption: f.caption.trim() || null, alt: f.alt.trim() || null, visible: checked("visible") };
+      } else {
+        row = { id: 1, banner_text: f.banner_text.trim() || null, lead_time: f.lead_time.trim() || "2-3 weeks" };
+      }
+    } catch (e) { toast(e.message); return; }
+
+    btn.disabled = true; btn.textContent = pendingImage ? "Uploading photo…" : "Saving…";
+    try {
+      const table = kind === "settings" ? "site_settings" : T[kind];
+      const old = kind === "settings" ? data.settings : id ? byId(table, id) : null;
+      const imgKey = kind === "gallery" ? "image_url" : kind === "settings" ? "hero_image_url" : null;
+      if (imgKey && pendingImage) row[imgKey] = await uploadPending();
+      if (id && kind !== "settings") row.id = old.id;
+      if (!id) row.sort = (Math.max(0, ...data[table].map((r) => r.sort || 0)) + 10);
+      await save(table, row, "Saved. Live on the website");
+      if (imgKey && row[imgKey] && old && old[imgKey] !== row[imgKey] && isOwnImage(old[imgKey])) {
+        api.deleteSiteImage(old[imgKey]).catch(() => {});
+      }
+      location.hash = "#/site";
+    } catch (e) {
+      console.error(e); toast("Couldn't save. Check your connection and try again.");
+      btn.disabled = false; btn.textContent = "Save";
+    }
+  }
+
+  async function deleteItem(form) {
+    const kind = form.dataset.kind, id = form.dataset.id, table = T[kind];
+    const r = byId(table, id);
+    const what = kind === "gallery" ? "this photo" : `"${r.name}"`;
+    if (!confirm(`Delete ${what} from the website? This can't be undone.\n\nTip: switch off "Show on website" instead to hide it for now.`)) return;
+    try {
+      await api.siteDelete(table, r.id);
+      data[table] = data[table].filter((x) => x.id !== r.id);
+      if (kind === "gallery" && isOwnImage(r.image_url)) api.deleteSiteImage(r.image_url).catch(() => {});
+      toast("Deleted");
+      location.hash = "#/site";
+    } catch (e) { console.error(e); toast("Couldn't delete. Try again."); }
+  }
+
+  // ---------- routing ----------
+  async function render(hash) {
+    if (!data) view().innerHTML = `<div class="empty"><div>Loading…</div></div>`;
+    try { await loadData(); } catch (e) {
+      console.error(e);
+      view().innerHTML = `<div class="empty"><h2>Couldn't load</h2><div>Check your connection, then tap refresh.</div></div>`;
+      return;
+    }
+    if (location.hash !== hash) return; // navigated away while loading
+    const m = hash.match(/^#\/site\/(product|addon|gallery)\/(.+)$/);
+    if (m) renderForm(m[1], decodeURIComponent(m[2]));
+    else if (hash === "#/site/settings") renderForm("settings", "1");
+    else renderOverview();
+  }
+
+  // ---------- events (delegated on the shared view) ----------
+  const inSite = () => location.hash.startsWith("#/site");
+  view().addEventListener("click", async (e) => {
+    if (!inSite()) return;
+    const t = e.target;
+    const edit = t.closest("[data-edit]");
+    if (edit) { location.hash = edit.dataset.edit === "settings" ? "#/site/settings" : `#/site/${edit.dataset.edit}/${encodeURIComponent(edit.dataset.id)}`; return; }
+    const add = t.closest("[data-new]");
+    if (add) { location.hash = `#/site/${add.dataset.new}/new`; return; }
+    const mv = t.closest("[data-move]");
+    if (mv) { move(T[mv.dataset.move], mv.dataset.id, Number(mv.dataset.dir)); return; }
+    if (t.closest("[data-pick-image]")) {
+      pickImage((url) => { const img = $("img-preview"); img.src = url; img.style.display = ""; });
+      return;
+    }
+    if (t.closest("[data-delete]")) { deleteItem(t.closest("form")); }
+  });
+  view().addEventListener("change", async (e) => {
+    if (!inSite()) return;
+    const so = e.target.closest("[data-soldout]");
+    if (!so) return;
+    const table = T[so.dataset.soldout];
+    const r = byId(table, so.dataset.id);
+    try {
+      await save(table, { id: r.id, sold_out: so.checked }, so.checked ? `${r.name} marked sold out` : `${r.name} available again`);
+      renderOverview();
+    } catch (err) { console.error(err); so.checked = !so.checked; toast("Couldn't save. Try again."); }
+  });
+  view().addEventListener("submit", (e) => {
+    if (!inSite() || e.target.id !== "site-form") return;
+    e.preventDefault(); submitForm(e.target);
+  });
+  $("refresh").addEventListener("click", () => { if (inSite()) { data = null; render(location.hash); } });
+
+  window.HPP_SITE = { render };
+  if (inSite()) A.rerender();
+})();

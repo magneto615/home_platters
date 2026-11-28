@@ -483,6 +483,33 @@
             background: white;
         }
 
+        .site-banner {
+            background: var(--soft-black);
+            color: var(--cream);
+            text-align: center;
+            padding: 0.6rem 1rem;
+            font-size: 0.85rem;
+            letter-spacing: 1px;
+            position: relative;
+            z-index: 1001;
+        }
+
+        .sold-out-badge {
+            display: inline-block;
+            background: var(--soft-black);
+            color: var(--cream);
+            font-size: 0.7rem;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            padding: 0.3rem 0.8rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .is-sold-out .price-range,
+        .is-sold-out h3 {
+            opacity: 0.45;
+        }
+
         .gallery-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
@@ -1162,6 +1189,7 @@
     </style>
 </head>
 <body>
+    <div id="siteBanner" class="site-banner" hidden></div>
     <nav>
         <div class="container">
             <a href="#" class="logo">
@@ -1212,10 +1240,10 @@
                 <div class="hero-image-wrapper">
                     <div class="hero-fade-top"></div>
                     <div class="hero-image">
-                        <img src="images/group-plates.jpg" alt="Hand-Painted Home Platters" />
+                        <img id="heroImage" src="images/group-plates.jpg" alt="Hand-Painted Home Platters" />
                     </div>
                     <div class="hero-price-section">
-                        <div class="hero-price-text">PLATES START AT $105</div>
+                        <div class="hero-price-text" id="heroPrice">PLATES START AT $105</div>
                     </div>
                 </div>
             </div>
@@ -1243,7 +1271,7 @@
             <h2>Previous Commissions</h2>
             <div class="divider"></div>
         </div>
-        <div class="gallery-grid">
+        <div class="gallery-grid" id="galleryGrid">
             <div class="gallery-item" onclick="openLightbox('images/bartletts-full.jpg', 'The Bartletts - 21 Cobblestone Road')">
                 <img src="images/bartletts-full.jpg" alt="The Bartletts - Colonial home on rectangular platter with address">
                 <div class="gallery-overlay">
@@ -1308,7 +1336,7 @@
             <div class="process-card">
                 <div class="process-number">03</div>
                 <h3>Receive Your Art</h3>
-                <p>I'll hand-paint your custom portrait and carefully package it for delivery. Each piece takes 2-3 weeks to complete.</p>
+                <p>I'll hand-paint your custom portrait and carefully package it for delivery. Each piece takes <span id="leadTime">2-3 weeks</span> to complete.</p>
             </div>
         </div>
     </section>
@@ -1338,7 +1366,7 @@
                 <div class="divider"></div>
             </div>
             
-            <div class="pricing-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 3rem 0;">
+            <div class="pricing-grid" id="pricingGrid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 3rem 0;">
                 <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
                     <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">9" Plate</h3>
                     <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$105</div>
@@ -1361,7 +1389,7 @@
             
             <div class="pricing-details" style="background: white; padding: 3rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2); margin-top: 2rem;">
                 <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 1.8rem; margin-bottom: 1.5rem; text-align: center; color: var(--soft-black);">Add-On Items</h3>
-                <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 2rem; max-width: 600px; margin: 0 auto;">
+                <div id="addonsGrid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 2rem; max-width: 600px; margin: 0 auto;">
                     <div style="text-align: center; padding: 1.5rem; background: var(--cream); border-radius: 2px;">
                         <p style="font-size: 1.5rem; color: var(--accent-gold); margin-bottom: 0.5rem; font-weight: 600;">$15</p>
                         <p style="color: var(--charcoal);">Small Plate Stand</p>
@@ -1663,5 +1691,6 @@
             });
         });
     </script>
+    <script src="js/site-content.js" defer></script>
 </body>
 </html>
