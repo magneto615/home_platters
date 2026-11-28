@@ -127,7 +127,7 @@
           (g.title ? "<h4>" + esc(g.title) + "</h4>" : "") +
           (g.caption ? "<p>" + esc(g.caption) + "</p>" : "") + "</div>" : "");
       item.addEventListener("click", function () {
-        if (typeof window.openLightbox === "function") window.openLightbox(src, g.alt || g.title || "");
+        if (typeof window.openLightbox === "function") window.openLightbox(src, g.alt || g.title || "", g.title || "", g.caption || "");
       });
       grid.appendChild(item);
     });

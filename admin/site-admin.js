@@ -350,6 +350,21 @@
       ${staging ? `<div class="stage-box hidden" id="stage-box"></div>` : ""}
     </div>`;
 
+  // Gallery title: pick one of the products, or "Other…" to type something custom
+  function titlePicker(current) {
+    const names = data.site_products.map((p) => p.name);
+    const other = !!current && !names.includes(current);
+    return `
+      <label class="field"><span>Title (large text)</span>
+        <select class="input" name="title_pick" data-title-pick>
+          <option value="" ${!current ? "selected" : ""}>Choose a product…</option>
+          ${names.map((n) => `<option value="${esc(n)}" ${current === n ? "selected" : ""}>${esc(n)}</option>`).join("")}
+          <option value="__other" ${other ? "selected" : ""}>Other…</option>
+        </select></label>
+      <label class="field ${other ? "" : "hidden"}" id="title-other-wrap"><span>Custom title</span>
+        <input class="input" name="title_other" value="${other ? esc(current) : ""}" placeholder="Type a title"></label>`;
+  }
+
   function renderForm(kind, id) {
     pendingImage = null;
     stage = null;
@@ -389,7 +404,7 @@
       body = `
         <div class="section">
           ${imageBlock(r.image_url, r.image_url ? "Change photo" : "Choose photo", true)}
-          ${field("Title (large text)", "title", r.title, { placeholder: 'e.g. 15" x 11" Oval' })}
+          ${titlePicker(r.title)}
           ${field("Caption (small text)", "caption", r.caption, { placeholder: "e.g. Coastal Ranch Home" })}
           ${field("Photo description", "alt", r.alt, { textarea: true, hint: "helps Google & screen readers", placeholder: "e.g. Colonial home painted on an oval platter" })}
         </div>
@@ -435,7 +450,8 @@
         row = { name: f.name.trim(), price: parsePrice(f.price), sold_out: checked("sold_out"), visible: checked("visible") };
       } else if (kind === "gallery") {
         if (!id && !pendingImage) throw new Error("Please choose a photo");
-        row = { title: f.title.trim() || null, caption: f.caption.trim() || null, alt: f.alt.trim() || null, visible: checked("visible") };
+        const title = f.title_pick === "__other" ? (f.title_other || "").trim() || null : f.title_pick || null;
+        row = { title, caption: f.caption.trim() || null, alt: f.alt.trim() || null, visible: checked("visible") };
       } else {
         row = { id: 1, banner_text: f.banner_text.trim() || null, lead_time: f.lead_time.trim() || "2-3 weeks" };
       }
@@ -580,6 +596,13 @@
   });
   view().addEventListener("change", async (e) => {
     if (!inSite()) return;
+    const tp = e.target.closest("[data-title-pick]");
+    if (tp) {
+      const wrap = $("title-other-wrap"), isOther = tp.value === "__other";
+      wrap.classList.toggle("hidden", !isOther);
+      if (isOther) wrap.querySelector("input").focus();
+      return;
+    }
     const so = e.target.closest("[data-soldout]");
     if (!so) return;
     const table = T[so.dataset.soldout];

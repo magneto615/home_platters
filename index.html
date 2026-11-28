@@ -617,6 +617,28 @@
             border-radius: 2px;
         }
 
+        .lightbox-caption {
+            color: var(--cream);
+            text-align: center;
+            margin-top: 0.9rem;
+            font-family: 'Cormorant Garamond', serif;
+            font-size: 1.35rem;
+            letter-spacing: 0.5px;
+        }
+
+        .lightbox-caption:empty {
+            display: none;
+        }
+
+        .lightbox-caption span {
+            display: block;
+            font-family: 'Montserrat', sans-serif;
+            font-size: 0.85rem;
+            color: var(--beige);
+            margin-top: 0.2rem;
+            letter-spacing: 1px;
+        }
+
         .lightbox-close {
             position: absolute;
             top: 20px;
@@ -1185,8 +1207,22 @@
                 transform: none;
             }
 
+            /* no hover on touch screens: keep the title & caption visible */
+            .gallery-overlay,
             .gallery-item:hover .gallery-overlay {
-                opacity: 0;
+                transform: none;
+                opacity: 1;
+                padding: 2.25rem 1rem 0.85rem;
+                background: linear-gradient(to top, rgba(43, 43, 43, 0.78), rgba(43, 43, 43, 0.35) 60%, transparent);
+            }
+
+            .gallery-overlay h4 {
+                font-size: 1rem;
+                margin-bottom: 0.15rem;
+            }
+
+            .gallery-overlay p {
+                font-size: 0.8rem;
             }
 
             .email-link:hover {
@@ -1291,7 +1327,7 @@
             <div class="gallery-item" onclick="openLightbox('images/bartletts-full.jpg', 'The Bartletts - 21 Cobblestone Road')">
                 <img src="images/bartletts-full.jpg" alt="The Bartletts - Colonial home on rectangular platter with address">
                 <div class="gallery-overlay">
-                    <h4>15" x 11" Rectangular</h4>
+                    <h4>15" x 11" Rectangle</h4>
                     <p>21 Cobblestone Road</p>
                 </div>
             </div>
@@ -1305,14 +1341,14 @@
             <div class="gallery-item" onclick="openLightbox('images/god-bless-full.jpg', 'God Bless Our Home - Split-Level Home')">
                 <img src="images/god-bless-full.jpg" alt="God Bless Our Home - Split-level home on circular platter">
                 <div class="gallery-overlay">
-                    <h4>9" round</h4>
+                    <h4>9" Plate</h4>
                     <p>Split-Level Home</p>
                 </div>
             </div>
             <div class="gallery-item" onclick="openLightbox('images/brodys-full.jpg', 'The Brodys - Colonial Style Home')">
                 <img src="images/brodys-full.jpg" alt="The Brodys - Colonial home with dormers on circular platter">
                 <div class="gallery-overlay">
-                    <h4>11" Round</h4>
+                    <h4>11" Plate</h4>
                     <p>Colonial Style Home</p>
                 </div>
             </div>
@@ -1528,6 +1564,7 @@
         <button class="lightbox-close" onclick="closeLightbox()">&times;</button>
         <div class="lightbox-content" onclick="event.stopPropagation()">
             <img id="lightbox-img" alt="Enlarged view of a hand-painted platter">
+            <p class="lightbox-caption" id="lightbox-caption"></p>
         </div>
     </div>
 
@@ -1596,7 +1633,12 @@
         });
 
         // Lightbox functions
-        function openLightbox(imageSrc, caption) {
+        function openLightbox(imageSrc, caption, title, subtitle) {
+            const cap = document.getElementById('lightbox-caption');
+            if (cap) {
+                cap.textContent = title || '';
+                if (subtitle) { const s = document.createElement('span'); s.textContent = subtitle; cap.appendChild(s); }
+            }
             const lightbox = document.getElementById('lightbox');
             const lightboxImg = document.getElementById('lightbox-img');
             
