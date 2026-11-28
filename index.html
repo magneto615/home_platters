@@ -1460,6 +1460,10 @@
                         <input type="hidden" name="_redirect" value="https://www.homepaintedplatters.com/thank-you.html">
                         <input type="hidden" name="photoCount" id="photoCount" value="0">
                     </div>
+                    <div aria-hidden="true" style="position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden;">
+                        <label for="company_website">Leave this field empty</label>
+                        <input type="text" id="company_website" name="company_website" tabindex="-1" autocomplete="off">
+                    </div>
                     <button type="submit" class="cta-button" style="width: 100%;">Send Inquiry</button>
                 </form>
             </div>
@@ -1488,12 +1492,33 @@
     </footer>
 
     <script>
-        // Count photos before form submission
+        // Contact form: save a copy to the Orders app, then submit to Basin as usual
         const contactForm = document.querySelector('form[name="contact"]');
-        contactForm.addEventListener('submit', function() {
+        const INQUIRY_ENDPOINT = 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/submit-inquiry';
+        const pageLoadedAt = Date.now();
+        let copySent = false;
+        contactForm.addEventListener('submit', async function(e) {
             const fileInput = document.getElementById('photos');
             const count = fileInput.files ? fileInput.files.length : 0;
             document.getElementById('photoCount').value = count;
+            if (copySent) return;
+            e.preventDefault();
+            const button = contactForm.querySelector('button[type="submit"]');
+            button.disabled = true;
+            button.textContent = 'Sending…';
+            try {
+                const data = new FormData(contactForm);
+                data.append('_elapsed', String(Date.now() - pageLoadedAt));
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 20000);
+                await fetch(INQUIRY_ENDPOINT, { method: 'POST', body: data, signal: controller.signal });
+                clearTimeout(timer);
+            } catch (err) {
+                // Never block the inquiry: Basin still receives it below.
+            }
+            copySent = true;
+            document.getElementById('company_website').disabled = true; // keep it out of Basin emails
+            contactForm.submit();
         });
 
         // Mobile menu toggle - MUST BE FIRST

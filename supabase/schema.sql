@@ -48,3 +48,12 @@ create policy "signed-in users manage inquiries" on public.inquiries
 do $$ begin
   alter publication supabase_realtime add table public.inquiries;
 exception when duplicate_object then null; end $$;
+
+-- Private photo storage for inquiries submitted directly from the website
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('inquiry-photos', 'inquiry-photos', false, 10485760)
+on conflict (id) do nothing;
+
+drop policy if exists "signed-in users read inquiry photos" on storage.objects;
+create policy "signed-in users read inquiry photos" on storage.objects
+  for select to authenticated using (bucket_id = 'inquiry-photos');

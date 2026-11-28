@@ -1,6 +1,6 @@
 // Network-first: always try for the latest version, fall back to the
 // cached app shell when offline. Data requests are never cached.
-const CACHE = "hpp-admin-v2";
+const CACHE = "hpp-admin-v3";
 const SHELL = ["/admin/", "/admin/config.js", "/admin/vendor/supabase-2.45.4/supabase.js",
   "/admin/manifest.webmanifest", "/images/apple-touch-icon.png"];
 

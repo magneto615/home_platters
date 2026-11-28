@@ -265,6 +265,11 @@
         const { error } = await sb.auth.updateUser({ password });
         if (error) throw error;
       },
+      async photoUrls(paths) {
+        const { data, error } = await sb.storage.from("inquiry-photos").createSignedUrls(paths, 3600);
+        if (error) throw error;
+        return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+      },
       async list() {
         const { data, error } = await sb.from("inquiries")
           .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes")
@@ -307,6 +312,7 @@
       async session() { return { demo: true }; },
       async signIn() {}, async signOut() { location.reload(); },
       async resetPassword() {}, async setPassword() {},
+      async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
       async list() { return rows.map((r) => ({ ...r })); },
       async update(id, patch) { rows = rows.map((r) => r.id === id ? { ...r, ...patch } : r); return rows.find((r) => r.id === id); },
       async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
@@ -406,7 +412,8 @@
     const track = r.tracking ? "https://tools.usps.com/go/TrackConfirmAction?tLabels=" + encodeURIComponent(r.tracking) : null;
     const flow = STATUSES.filter((s) => s.id !== "archived");
     const idx = flow.findIndex((s) => s.id === r.status);
-    const photos = (Array.isArray(r.photos) ? r.photos : []).map(safeUrl).filter(Boolean);
+    const photos = (Array.isArray(r.photos) ? r.photos : [])
+      .filter((u) => typeof u === "string" && (u.startsWith("storage:") || safeUrl(u)));
 
     $("view").innerHTML = `
       <div class="detail">
@@ -435,8 +442,9 @@
         ${r.message ? `<div class="section-title">Message</div><div class="section"><div class="msg">${esc(r.message)}</div></div>` : ""}
 
         ${photos.length ? `<div class="section-title">Photos (${photos.length})</div>
-          <div class="section"><div class="photos">${photos.map((u) =>
-            `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div></div>` : ""}
+          <div class="section"><div class="photos">${photos.map((u) => u.startsWith("storage:")
+            ? `<a data-photo="${esc(u.slice(8))}" target="_blank" rel="noopener"><img alt="Customer photo" loading="lazy"></a>`
+            : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div></div>` : ""}
 
         <div class="section-title">Details</div>
         <div class="section">
@@ -449,6 +457,20 @@
         <button class="link-btn" data-archive>${r.status === "archived" ? "Restore to New" : "Archive"}</button>
       </div>`;
     window.scrollTo(0, 0);
+    hydratePhotos();
+  }
+
+  // Photos uploaded through the website live in private storage: fetch short-lived links.
+  async function hydratePhotos() {
+    const links = [...document.querySelectorAll("[data-photo]")];
+    if (!links.length) return;
+    try {
+      const urls = await api.photoUrls(links.map((a) => a.dataset.photo));
+      links.forEach((a) => {
+        const u = urls[a.dataset.photo]; if (!u) return;
+        a.href = u; a.querySelector("img").src = u;
+      });
+    } catch (e) { console.error(e); }
   }
 
   async function save(id, patch, msg) {
