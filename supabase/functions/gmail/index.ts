@@ -11,6 +11,7 @@
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PUSH_SECRET
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { autoReplyHtml } from "./email-template.ts";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -176,19 +177,30 @@ async function conversation(token: string, me: string, email: string, mentions =
 const encWord = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(s)))}?=`;
 function bytesToB64(bytes: Uint8Array) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }
 
-async function sendMail(token: string, opts: { fromName: string; fromEmail: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string; replyTo?: string; alert?: boolean }) {
+async function sendMail(token: string, opts: { fromName: string; fromEmail: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string; replyTo?: string; alert?: boolean; html?: string }) {
   const lines = [
     `From: ${encWord(opts.fromName)} <${opts.fromEmail}>`,
     `To: ${opts.to}`,
     `Subject: ${encWord(opts.subject)}`,
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: base64",
   ];
   if (opts.inReplyTo) lines.push(`In-Reply-To: ${opts.inReplyTo}`, `References: ${opts.inReplyTo}`);
   if (opts.replyTo) lines.push(`Reply-To: ${opts.replyTo}`);
   if (opts.alert) lines.push("X-HPP-Alert: new-inquiry");   // marks the app's own alert emails
-  const body = bytesToB64(new TextEncoder().encode(opts.body)).replace(/.{76}/g, "$&\r\n");
+  const enc = (s: string) => bytesToB64(new TextEncoder().encode(s)).replace(/.{76}/g, "$&\r\n");
+  let body: string;
+  if (opts.html) {
+    // plain text + designed HTML version in one email; mail apps show the best one they support
+    const boundary = "hpp-alt-" + crypto.randomUUID();
+    lines.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+    body =
+      `--${boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${enc(opts.body)}\r\n` +
+      `--${boundary}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${enc(opts.html)}\r\n` +
+      `--${boundary}--`;
+  } else {
+    lines.push("Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64");
+    body = enc(opts.body);
+  }
   const raw = bytesToB64(new TextEncoder().encode(lines.join("\r\n") + "\r\n\r\n" + body))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return gmail(token, "messages/send", {
@@ -313,6 +325,7 @@ async function autoReply(inquiryId: string) {
   await sendMail(token, {
     fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: inq.email,
     subject: fillTemplate(s.auto_reply_subject, inq), body: fillTemplate(s.auto_reply_body, inq),
+    html: autoReplyHtml(fillTemplate(s.auto_reply_body, inq), fillTemplate(s.auto_reply_subject, inq)),
   });
   await admin.from("inquiries").update({ last_email_at: new Date().toISOString() }).eq("id", inq.id);
   await admin.from("site_settings").update({ auto_reply_last_sent_at: new Date().toISOString() }).eq("id", 1);
@@ -618,6 +631,7 @@ Deno.serve(async (req) => {
           fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: auth.email,
           subject: "[Test] " + fillTemplate(body.subject ?? s.auto_reply_subject, sample),
           body: fillTemplate(body.body ?? s.auto_reply_body, sample),
+          html: autoReplyHtml(fillTemplate(body.body ?? s.auto_reply_body, sample), fillTemplate(body.subject ?? s.auto_reply_subject, sample)),
         });
         return json({ ok: true, to: auth.email });
       }
