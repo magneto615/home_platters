@@ -120,6 +120,28 @@ function build({ products, addons, gallery, settings }) {
   return out;
 }
 
+// realtors.html: the same live data, in that page's layout
+function buildRealtor({ products, addons, gallery, settings }) {
+  const available = products.filter((p) => !p.sold_out && p.price != null);
+  const fromPrice = available.length ? Math.min(...available.map((p) => Number(p.price))) : null;
+  const opt = (value, label, disabled) => `<option value="${esc(value)}"${disabled ? " disabled" : ""}>${esc(label)}</option>`;
+  return {
+    "realtor-from": `${fromPrice != null ? `Platters from ${money(fromPrice)} · ` : ""}ships nationwide`,
+    "lead-time": esc(settings.lead_time || "2-3 weeks"),
+    "realtor-gallery": gallery.slice(0, 6).map((g) =>
+      `<figure><img src="${esc(g.image_url)}" alt="${esc(g.alt || g.title || "Hand-painted home platter")}" loading="lazy"></figure>`).join(""),
+    "realtor-prices": products.filter((p) => p.price != null).map((p) =>
+      `<div class="price-row"><span>${esc(p.name)}${p.sold_out ? " <em>(sold out)</em>" : ""}</span><span class="p">${esc(money(p.price) + (p.price_suffix || ""))}</span></div>`).join("") +
+      addons.filter((a) => a.price != null).map((a) =>
+      `<div class="price-row"><span>${esc(a.name)}${a.sold_out ? " <em>(sold out)</em>" : ""}</span><span class="p">+${esc(money(a.price))}</span></div>`).join(""),
+    "realtor-platter-options": '<option value="" disabled selected>Select a platter</option>' +
+      products.map((p) => opt(p.name, `${p.name} – ${money(p.price)}${p.sold_out ? " (sold out)" : ""}`, p.sold_out)).join(""),
+    "realtor-stand-options": '<option value="" disabled selected>Select a stand option</option>' +
+      addons.map((a) => opt(a.name, `${a.name} (+${money(a.price)})${a.sold_out ? " (sold out)" : ""}`, a.sold_out)).join("") +
+      '<option value="none">None</option>',
+  };
+}
+
 function replaceMarkers(html, parts) {
   for (const [name, content] of Object.entries(parts)) {
     const re = new RegExp(`(<!-- live:${name} -->)[\\s\\S]*?(<!-- /live:${name} -->)`);
@@ -137,14 +159,18 @@ const [products, addons, gallery, settingsRows] = await Promise.all([
 ]);
 if (!products.length) throw new Error("No products returned; refusing to overwrite the page.");
 
-const before = readFileSync("index.html", "utf8");
-const after = replaceMarkers(before, build({ products, addons, gallery, settings: settingsRows[0] || {} }));
-if (after === before) {
-  console.log("index.html already up to date");
-} else {
-  writeFileSync("index.html", after);
+const data = { products, addons, gallery, settings: settingsRows[0] || {} };
+const pages = [["index.html", build(data)], ["realtors.html", buildRealtor(data)]];
+let changed = false;
+for (const [file, parts] of pages) {
+  const html = readFileSync(file, "utf8");
+  const next = replaceMarkers(html, parts);
+  if (next !== html) { writeFileSync(file, next); changed = true; console.log(`${file} refreshed`); }
+  else console.log(`${file} already up to date`);
+}
+if (changed) {
   const today = new Date().toISOString().slice(0, 10);
-  const sm = readFileSync("sitemap.xml", "utf8").replace(/<lastmod>[^<]*<\/lastmod>/, `<lastmod>${today}</lastmod>`);
+  const sm = readFileSync("sitemap.xml", "utf8").replace(/<lastmod>[^<]*<\/lastmod>/g, `<lastmod>${today}</lastmod>`);
   writeFileSync("sitemap.xml", sm);
-  console.log(`index.html refreshed (${products.length} products, ${gallery.length} gallery photos); sitemap lastmod ${today}`);
+  console.log(`(${products.length} products, ${gallery.length} gallery photos); sitemap lastmod ${today}`);
 }

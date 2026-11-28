@@ -90,6 +90,7 @@ Deno.serve(async (req) => {
     source: "website",
     name,
     email,
+    phone: text(fd, "phone", 40),
     address: text(fd, "homeAddress", 500),
     platter: text(fd, "platterOption", 100),
     stand: text(fd, "standOption", 100),
