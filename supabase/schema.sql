@@ -57,3 +57,8 @@ on conflict (id) do nothing;
 drop policy if exists "signed-in users read inquiry photos" on storage.objects;
 create policy "signed-in users read inquiry photos" on storage.objects
   for select to authenticated using (bucket_id = 'inquiry-photos');
+
+-- Deleting an archived order also removes its uploaded photos
+drop policy if exists "signed-in users delete inquiry photos" on storage.objects;
+create policy "signed-in users delete inquiry photos" on storage.objects
+  for delete to authenticated using (bucket_id = 'inquiry-photos');

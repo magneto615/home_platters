@@ -125,6 +125,15 @@
   .swipe-actions svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   .swipe-actions .act-read { background: var(--st-new); }
   .swipe-actions .act-archive { background: #8C6A3E; flex-grow: 1; }
+  .swipe-actions .act-restore { background: var(--st-delivered); }
+  .swipe-actions .act-delete { background: #B42318; }
+  .confirm-bg { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 40; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .confirm { background: #fff; border-radius: 18px; width: 100%; max-width: 360px; padding: 20px 18px 14px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+  .confirm h3 { font-size: 24px; margin: 0 0 8px; }
+  .confirm p { margin: 0 0 16px; color: var(--ink2); font-size: 14px; line-height: 1.5; }
+  .confirm .btn-danger { background: #B42318; color: #fff; }
+  .confirm .btn { margin-bottom: 8px; }
+  .confirm .btn-cancel { background: var(--beige); color: var(--ink); }
   .swipe.full .act-read { flex-basis: 0; padding: 0; }
   .swipe.full .act-archive { justify-content: center; }
   .swipe.leaving { transition: height .26s ease, margin .26s ease, opacity .26s ease; }
@@ -186,6 +195,7 @@
   label.field span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
   .input { width: 100%; border: 0; background: none; padding: 4px 0; font-size: 16px; outline: none; }
   textarea.input { min-height: 84px; resize: vertical; }
+  .danger-link { color: #B42318 !important; padding-top: 0 !important; }
   .link-btn { border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 14px 0;
     width: 100%; cursor: pointer; font-size: 14px; }
 
@@ -438,6 +448,14 @@
         const { data, error } = await sb.from("inquiries").insert(row).select().single();
         if (error) throw error; return data;
       },
+      async remove(id) {
+        const { error } = await sb.from("inquiries").delete().eq("id", id);
+        if (error) throw error;
+      },
+      async deletePhotos(paths) {
+        const { error } = await sb.storage.from("inquiry-photos").remove(paths);
+        if (error) throw error;
+      },
       onChange(cb) {
         sb.channel("inquiries").on("postgres_changes", { event: "*", schema: "public", table: "inquiries" }, cb).subscribe();
       },
@@ -526,6 +544,8 @@
       async list() { return rows.map((r) => ({ ...r })); },
       async update(id, patch) { rows = rows.map((r) => r.id === id ? { ...r, ...patch } : r); return rows.find((r) => r.id === id); },
       async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
+      async remove(id) { rows = rows.filter((r) => r.id !== id); },
+      async deletePhotos() {},
       onChange() {},
     };
   }
@@ -654,8 +674,11 @@
     $("view").innerHTML = list.map((r) => `
       <div class="swipe" data-id="${esc(r.id)}">
       <div class="swipe-actions" aria-hidden="true">
-        <button class="act-read" data-swipe="read" tabindex="-1">${r.is_read ? SW_ICON.unread + "Unread" : SW_ICON.read + "Read"}</button>
-        <button class="act-archive" data-swipe="archive" tabindex="-1">${r.status === "archived" ? SW_ICON.restore + "Restore" : SW_ICON.archive + "Archive"}</button>
+        ${r.status === "archived"
+          ? `<button class="act-read act-restore" data-swipe="restore" tabindex="-1">${SW_ICON.restore}Restore</button>
+             <button class="act-archive act-delete" data-swipe="delete" tabindex="-1">${SW_ICON.trash}Delete</button>`
+          : `<button class="act-read" data-swipe="read" tabindex="-1">${r.is_read ? SW_ICON.unread + "Unread" : SW_ICON.read + "Read"}</button>
+             <button class="act-archive" data-swipe="archive" tabindex="-1">${SW_ICON.archive}Archive</button>`}
       </div>
       <button class="card" data-id="${esc(r.id)}">
         <span class="dot ${r.is_read ? "read" : ""}" aria-label="${r.is_read ? "" : "Unread"}"></span>
@@ -767,6 +790,7 @@
   const SW_ICON = {
     archive: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg>',
     restore: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v5h5"/></svg>',
+    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
     read: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
     unread: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#fff"/></svg>',
   };
@@ -825,7 +849,7 @@
     suppressClick = true; setTimeout(() => { suppressClick = false; }, 400);
     const row = s.row, w = row.offsetWidth, dx = row._dx || 0;
     row.classList.remove("dragging");
-    if (e.type !== "pointercancel" && (dx < -w * 0.5 || (s.v < -0.9 && dx < -70))) { swipeAction(row, "archive"); return; }
+    if (e.type !== "pointercancel" && (dx < -w * 0.5 || (s.v < -0.9 && dx < -70))) { swipeAction(row, row.querySelector("[data-swipe=delete]") ? "delete" : "archive"); return; }
     if (dx < -OPEN_W / 2 && s.v < 0.6) { row.classList.remove("full"); setRowX(row, -OPEN_W); openRow = row; return; }
     closeRow(row);
   }
@@ -852,16 +876,62 @@
     if (u) u();
   });
 
+  function confirmDelete(r) {
+    return new Promise((resolve) => {
+      const bg = document.createElement("div");
+      bg.className = "confirm-bg";
+      bg.innerHTML = `
+        <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="cd-title">
+          <h3 id="cd-title">Delete this order?</h3>
+          <p><b>${esc(r.name || r.email || "This order")}</b>${r.platter ? " · " + esc(platterLabel(r.platter)) : ""}<br>
+          The order, its notes and any photos the customer uploaded will be permanently deleted. This can't be undone. Emails with this customer stay in Gmail.</p>
+          <button class="btn btn-danger" data-yes>Delete</button>
+          <button class="btn btn-cancel" data-no>Cancel</button>
+        </div>`;
+      const done = (v) => { bg.remove(); resolve(v); };
+      bg.addEventListener("click", (e) => { if (e.target.closest("[data-yes]")) done(true); else if (e.target === bg || e.target.closest("[data-no]")) done(false); });
+      document.body.appendChild(bg);
+      bg.querySelector("[data-no]").focus();
+    });
+  }
+  async function slideOut(row) {
+    const w = row.offsetWidth, card = row.querySelector(".card");
+    row.classList.add("full");
+    card.style.transition = "transform .22s cubic-bezier(.4,0,1,1)";
+    row.querySelector(".swipe-actions").style.width = w + "px";
+    card.style.transform = `translate3d(${-w}px,0,0)`;
+    await new Promise((res) => setTimeout(res, 200));
+    row.style.height = row.offsetHeight + "px"; void row.offsetHeight;
+    row.classList.add("leaving");
+    row.style.height = "0px"; row.style.marginTop = "0px"; row.style.marginBottom = "0px"; row.style.opacity = "0";
+    await new Promise((res) => setTimeout(res, 270));
+  }
+  async function deleteOrder(r) {
+    const paths = (Array.isArray(r.photos) ? r.photos : []).filter((p) => typeof p === "string" && p.startsWith("storage:")).map((p) => p.slice(8));
+    if (paths.length) await api.deletePhotos(paths).catch(() => {});
+    await api.remove(r.id);
+  }
+
   async function swipeAction(row, action) {
     const id = row.dataset.id;
     const r = rows.find((x) => String(x.id) === String(id)); if (!r) return;
     if (openRow === row) openRow = null;
+    if (action === "restore") action = "archive";   // same slide-out as archive; status flips back to New
     if (action === "read") {
       const val = !r.is_read;
       closeRow(row);
       r.is_read = val; updateBadge();
       setTimeout(renderList, 330);
       api.update(id, { is_read: val }).catch(() => { r.is_read = !val; renderList(); toast("Couldn't save. Check your connection."); });
+      return;
+    }
+    if (action === "delete") {
+      if (!(await confirmDelete(r))) { closeRow(row); return; }
+      await slideOut(row);
+      rows = rows.filter((x) => x.id !== r.id);
+      renderList(); updateBadge(); flushRender();
+      try { await deleteOrder(r); toast("Order deleted"); }
+      catch (err) { console.error(err); toast("Couldn't delete. Check your connection."); load(true); }
       return;
     }
     // archive / restore: slide out, close the gap, then save
@@ -964,6 +1034,7 @@
         </div>
 
         <button class="link-btn" data-archive>${r.status === "archived" ? "Restore to New" : "Archive"}</button>
+        ${r.status === "archived" ? `<button class="link-btn danger-link" data-delete-order>Delete permanently</button>` : ""}
       </div>`;
     window.scrollTo(0, keepY);
     hydratePhotos();
@@ -1002,6 +1073,13 @@
     const id = route(); if (!id) return;
     const step = e.target.closest("[data-status]");
     if (step) { if (await save(id, { status: step.dataset.status }, "Marked " + STATUS[step.dataset.status].label)) renderDetail(id); return; }
+    if (e.target.closest("[data-delete-order]")) {
+      const r = rows.find((x) => x.id === id); if (!r) return;
+      if (!(await confirmDelete(r))) return;
+      try { await deleteOrder(r); rows = rows.filter((x) => x.id !== id); toast("Order deleted"); location.hash = ""; }
+      catch (err) { console.error(err); toast("Couldn't delete. Check your connection."); }
+      return;
+    }
     if (e.target.closest("[data-archive]")) {
       const r = rows.find((x) => x.id === id);
       const to = r.status === "archived" ? "new" : "archived";
