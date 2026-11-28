@@ -55,6 +55,14 @@
     .toggle-row .hint { display: block; color: var(--muted); font-size: 12px; }
     .danger { color: #B42318 !important; }
     .stage-box { margin-top: 10px; }
+    @keyframes hpp-spin { to { transform: rotate(360deg); } }
+    .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid rgba(184,147,90,.25); border-top-color: var(--gold);
+      animation: hpp-spin .8s linear infinite; flex: none; display: inline-block; }
+    .btn .spinner, .btn-stage .spinner { width: 15px; height: 15px; border-width: 2px; border-color: rgba(255,255,255,.35); border-top-color: #fff;
+      vertical-align: -3px; margin-right: 8px; }
+    .img-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      aspect-ratio: 4/3; max-height: 320px; width: 100%; border-radius: 10px; background: var(--beige); color: var(--ink2); font-size: 14px; font-weight: 500; }
+    .img-loading .spinner { width: 34px; height: 34px; border-width: 3px; }
     .btn-stage { display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px; font-weight: 600; font-size: 13px;
       letter-spacing: .06em; text-transform: uppercase; cursor: pointer; color: #fff; background: linear-gradient(135deg, #B8935A, #8C6A3E); }
     .btn-stage:disabled { opacity: .7; }
@@ -142,18 +150,51 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
+  // Spinner in the photo area while a picked photo is opened and resized
+  let imgWasVisible = false;
+  function setImgLoading(on, text) {
+    const box = $("img-loading"), img = $("img-preview"), pick = document.querySelector("[data-pick-image]");
+    if (!box) return;
+    if (text) $("img-loading-text").textContent = text;
+    if (on && box.classList.contains("hidden")) imgWasVisible = img && img.style.display !== "none";
+    box.classList.toggle("hidden", !on);
+    if (img) img.style.display = on ? "none" : (imgWasVisible || img.dataset.ready ? "" : img.style.display);
+    if (pick) pick.disabled = on;
+  }
   function pickImage(onPicked) {
     const input = document.createElement("input");
     input.type = "file"; input.accept = "image/*";
+    let done = false, fallback = null;
+    // When the photo picker closes, show the spinner right away: iPhone can take a few
+    // seconds to hand over the photo, before it reaches us.
+    const onReturn = () => {
+      window.removeEventListener("focus", onReturn); document.removeEventListener("visibilitychange", onVis);
+      setTimeout(() => {
+        if (done) return;
+        setImgLoading(true, "Opening photo…");
+        fallback = setTimeout(() => { if (!done) setImgLoading(false); }, 20000);
+      }, 250);
+    };
+    const onVis = () => { if (!document.hidden) onReturn(); };
+    window.addEventListener("focus", onReturn); document.addEventListener("visibilitychange", onVis);
+    input.addEventListener("cancel", () => { done = true; clearTimeout(fallback); setImgLoading(false); });
     input.onchange = async () => {
-      const f = input.files && input.files[0]; if (!f) return;
-      toast("Preparing photo…");
+      done = true; clearTimeout(fallback);
+      const f = input.files && input.files[0];
+      if (!f) { setImgLoading(false); return; }
+      setImgLoading(true, "Preparing photo…");
       try {
         const blob = await prepareImage(f);
         if (pendingImage) URL.revokeObjectURL(pendingImage.previewUrl);
         pendingImage = { blob, previewUrl: URL.createObjectURL(blob) };
+        const img = $("img-preview"); if (img) img.dataset.ready = "1";
+        await new Promise((res) => { const im = new Image(); im.onload = im.onerror = res; im.src = pendingImage.previewUrl; });
+        setImgLoading(false);
         onPicked(pendingImage.previewUrl);
-      } catch (e) { console.error(e); toast("That photo couldn't be opened. Try a JPG or PNG."); }
+      } catch (e) {
+        console.error(e); setImgLoading(false);
+        toast("That photo couldn't be opened. Try a JPG or PNG.");
+      }
     };
     input.click();
   }
@@ -167,7 +208,7 @@
     const box = $("stage-box"); if (!box || !stage) return;
     box.classList.remove("hidden");
     if (stage.busy) {
-      box.innerHTML = `<button type="button" class="btn-stage" disabled>✨ Staging… <span id="stage-secs">0</span>s</button>
+      box.innerHTML = `<button type="button" class="btn-stage" disabled><span class="spinner"></span>Staging… <span id="stage-secs">0</span>s</button>
         <p class="stage-hint">Usually 30–90 seconds. Keep the app open.</p>`;
       return;
     }
@@ -303,6 +344,7 @@
     `<div class="toggle-row"><span class="lbl">${esc(label)}${hint ? `<span class="hint">${esc(hint)}</span>` : ""}</span>${switchHtml(`name="${name}"`, checked, "", cls)}</div>`;
   const imageBlock = (url, label, staging) => `
     <div class="img-edit">
+      <div class="img-loading hidden" id="img-loading" role="status"><span class="spinner"></span><span id="img-loading-text">Preparing photo…</span></div>
       <img id="img-preview" src="${esc(imgSrc(url))}" alt="" ${url ? "" : 'style="display:none"'}>
       <button type="button" class="btn-lite" data-pick-image>${esc(label)}</button>
       ${staging ? `<div class="stage-box hidden" id="stage-box"></div>` : ""}
@@ -399,7 +441,7 @@
       }
     } catch (e) { toast(e.message); return; }
 
-    btn.disabled = true; btn.textContent = pendingImage ? "Uploading photo…" : "Saving…";
+    btn.disabled = true; btn.innerHTML = `<span class="spinner"></span>${pendingImage ? "Uploading photo…" : "Saving…"}`;
     try {
       const table = kind === "settings" ? "site_settings" : T[kind];
       const old = kind === "settings" ? data.settings : id ? byId(table, id) : null;
