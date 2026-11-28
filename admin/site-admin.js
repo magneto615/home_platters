@@ -610,6 +610,8 @@
   });
   $("refresh").addEventListener("click", () => { if (inSite()) { data = null; render(location.hash); } });
 
-  window.HPP_SITE = { render };
+  // Tapping the Edit Website tab always reloads products, photos and settings from the database
+  function reset() { data = null; }
+  window.HPP_SITE = { render, reset };
   if (inSite()) A.rerender();
 })();

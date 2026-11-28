@@ -857,6 +857,10 @@
   $("back").addEventListener("click", () => { location.hash = location.hash.startsWith("#/site/") ? "#/site" : ""; });
   document.querySelector(".tabbar").addEventListener("click", (e) => {
     const b = e.target.closest("[data-go]"); if (!b) return;
+    if (b.dataset.go === "#/site" && window.HPP_SITE) {
+      window.HPP_SITE.reset();
+      if (location.hash === "#/site") { render(); return; }   // already there: just reload
+    }
     location.hash = b.dataset.go === "#/" ? "" : b.dataset.go;
     if (b.dataset.go === "#/") render();
   });
