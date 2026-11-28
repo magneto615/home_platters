@@ -1546,13 +1546,13 @@
                         <textarea id="message" name="message" required placeholder="Include details about your home, preferred platter size and shape, and any special requests."></textarea>
                     </div>
                     <div style="display: none;">
-                        <input type="hidden" name="_redirect" value="https://www.homepaintedplatters.com/thank-you.html">
                         <input type="hidden" name="photoCount" id="photoCount" value="0">
                     </div>
                     <div aria-hidden="true" style="position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden;">
                         <label for="company_website">Leave this field empty</label>
                         <input type="text" id="company_website" name="company_website" tabindex="-1" autocomplete="off">
                     </div>
+                    <p id="form-error" role="alert" hidden style="color: #B42318; margin-bottom: 1rem; text-align: center;">Sorry, your inquiry couldn't be sent. Please check your connection and try again, or email <a href="mailto:order@homepaintedplatters.com">order@homepaintedplatters.com</a>.</p>
                     <button type="submit" class="cta-button" style="width: 100%;">Send Inquiry</button>
                 </form>
             </div>
@@ -1586,29 +1586,53 @@
         const contactForm = document.querySelector('form[name="contact"]');
         const INQUIRY_ENDPOINT = 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/submit-inquiry';
         const pageLoadedAt = Date.now();
-        let copySent = false;
+        // 1) Save the inquiry to the Orders app (with photos).
+        // 2) Quietly send a backup copy to Basin (just a landing place: no Basin page is shown).
+        // 3) Show our own thank-you page.
+        const BASIN_BACKUP = 'https://usebasin.com/f/45ca551ff4bd';
+        let sending = false;
+        function postWithTimeout(url, body, ms, extra) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), ms);
+            return fetch(url, Object.assign({ method: 'POST', body: body, signal: controller.signal }, extra || {}))
+                .finally(() => clearTimeout(timer));
+        }
         contactForm.addEventListener('submit', async function(e) {
-            const fileInput = document.getElementById('photos');
-            const count = fileInput.files ? fileInput.files.length : 0;
-            document.getElementById('photoCount').value = count;
-            if (copySent) return;
             e.preventDefault();
+            if (sending) return;
+            sending = true;
+            const fileInput = document.getElementById('photos');
+            document.getElementById('photoCount').value = fileInput.files ? fileInput.files.length : 0;
             const button = contactForm.querySelector('button[type="submit"]');
+            const errorBox = document.getElementById('form-error');
+            errorBox.hidden = true;
             button.disabled = true;
             button.textContent = 'Sending…';
+
+            let saved = false;
             try {
                 const data = new FormData(contactForm);
                 data.append('_elapsed', String(Date.now() - pageLoadedAt));
-                const controller = new AbortController();
-                const timer = setTimeout(() => controller.abort(), 20000);
-                await fetch(INQUIRY_ENDPOINT, { method: 'POST', body: data, signal: controller.signal });
-                clearTimeout(timer);
-            } catch (err) {
-                // Never block the inquiry: Basin still receives it below.
+                const res = await postWithTimeout(INQUIRY_ENDPOINT, data, 25000);
+                saved = res.ok;
+            } catch (err) { /* Basin backup below still gets it */ }
+
+            let backedUp = false;
+            try {
+                const backup = new FormData(contactForm);
+                backup.delete('company_website');            // spam trap stays out of the backup
+                await postWithTimeout(BASIN_BACKUP, backup, 15000, { mode: 'no-cors' });
+                backedUp = true;
+            } catch (err) { /* the app copy is the main one */ }
+
+            if (saved || backedUp) {
+                window.location.href = 'thank-you.html';
+                return;
             }
-            copySent = true;
-            document.getElementById('company_website').disabled = true; // keep it out of Basin emails
-            contactForm.submit();
+            sending = false;
+            button.disabled = false;
+            button.textContent = 'Send Inquiry';
+            errorBox.hidden = false;
         });
 
         // Mobile menu toggle - MUST BE FIRST
