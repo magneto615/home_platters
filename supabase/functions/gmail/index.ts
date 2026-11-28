@@ -141,8 +141,9 @@ function parseMessage(m: Dict, me: string) {
   };
 }
 
-async function conversation(token: string, me: string, email: string) {
-  const q = encodeURIComponent(`(from:${email} OR to:${email}) -in:chats -in:drafts`);
+// mentions: also include emails that only mention the address (e.g. Basin's form notifications)
+async function conversation(token: string, me: string, email: string, mentions = false) {
+  const q = encodeURIComponent(`(from:${email} OR to:${email}${mentions ? ` OR "${email}"` : ""}) -in:chats -in:drafts`);
   const list = await gmail(token, `messages?q=${q}&maxResults=40&includeSpamTrash=false`);
   const ids: string[] = (list.messages ?? []).map((x: Dict) => x.id);
   const msgs = await Promise.all(ids.map((id) => gmail(token, `messages/${id}?format=full`)));
@@ -365,7 +366,7 @@ Deno.serve(async (req) => {
       case "thread": {
         const { data: inq } = await admin.from("inquiries").select("id,email").eq("id", body.inquiry_id).maybeSingle();
         if (!inq?.email) return json({ connected: true, account: auth.email, messages: [] });
-        const messages = await conversation(token, auth.email, inq.email.toLowerCase());
+        const messages = await conversation(token, auth.email, inq.email.toLowerCase(), !!body.mentions);
         await admin.from("inquiries").update({ email_unread: false }).eq("id", inq.id).eq("email_unread", true);
         return json({ connected: true, account: auth.email, messages });
       }
