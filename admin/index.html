@@ -152,6 +152,15 @@
     <input class="input" id="login-pass" type="password" placeholder="Password" autocomplete="current-password" required>
     <div class="err" id="login-err" role="alert"></div>
     <button class="btn" type="submit">Sign in</button>
+    <button class="link-btn" type="button" id="forgot">Forgot password?</button>
+  </form>
+  <form id="setpw-form" class="hidden">
+    <img src="/images/logo.png" alt="Home Painted Platters">
+    <h1>Choose a password</h1>
+    <input class="input" id="pw1" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required>
+    <input class="input" id="pw2" type="password" placeholder="Type it again" autocomplete="new-password" minlength="8" required>
+    <div class="err" id="setpw-err" role="alert"></div>
+    <button class="btn" type="submit">Save password</button>
   </form>
 </section>
 
@@ -231,6 +240,8 @@
   };
 
   // ---------- data layer ----------
+  // Invite / password-reset links arrive as #access_token=...&type=invite|recovery
+  const AUTH_LINK = new URLSearchParams(location.hash.slice(1)).get("type");
   const cfg = window.HPP_CONFIG || {};
   const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey;
   let api;
@@ -246,6 +257,14 @@
         if (error) throw error;
       },
       async signOut() { await sb.auth.signOut(); },
+      async resetPassword(email) {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/admin/" });
+        if (error) throw error;
+      },
+      async setPassword(password) {
+        const { error } = await sb.auth.updateUser({ password });
+        if (error) throw error;
+      },
       async list() {
         const { data, error } = await sb.from("inquiries")
           .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes")
@@ -287,6 +306,7 @@
     api = {
       async session() { return { demo: true }; },
       async signIn() {}, async signOut() { location.reload(); },
+      async resetPassword() {}, async setPassword() {},
       async list() { return rows.map((r) => ({ ...r })); },
       async update(id, patch) { rows = rows.map((r) => r.id === id ? { ...r, ...patch } : r); return rows.find((r) => r.id === id); },
       async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
@@ -505,7 +525,10 @@
   });
 
   // ---------- auth / boot ----------
-  function showLogin() { $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+  function showLogin(setPw) {
+    $("app").classList.add("hidden"); $("login").classList.remove("hidden");
+    $("login-form").classList.toggle("hidden", !!setPw); $("setpw-form").classList.toggle("hidden", !setPw);
+  }
   function showApp() { $("login").classList.add("hidden"); $("app").classList.remove("hidden"); render(); load(); }
 
   $("login-form").addEventListener("submit", async (e) => {
@@ -516,12 +539,31 @@
     finally { btn.disabled = false; }
   });
 
+  $("forgot").addEventListener("click", async () => {
+    const email = $("login-email").value.trim();
+    if (!email) { $("login-err").textContent = "Enter your email above first."; return; }
+    try { await api.resetPassword(email); $("login-err").textContent = ""; toast("Check your email for a reset link"); }
+    catch { $("login-err").textContent = "Couldn't send the email. Try again in a minute."; }
+  });
+
+  $("setpw-form").addEventListener("submit", async (e) => {
+    e.preventDefault(); $("setpw-err").textContent = "";
+    if ($("pw1").value !== $("pw2").value) { $("setpw-err").textContent = "The passwords don't match."; return; }
+    const btn = e.target.querySelector("button"); btn.disabled = true;
+    try { await api.setPassword($("pw1").value); history.replaceState(null, "", "/admin/"); toast("Password saved"); showApp(); }
+    catch (err) { $("setpw-err").textContent = err?.message || "Couldn't save the password."; }
+    finally { btn.disabled = false; }
+  });
+
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").classList.contains("hidden")) load(true); });
 
   (async () => {
     if (DEMO) $("demo-banner").classList.remove("hidden");
     api.onChange(() => load(true));
-    (await api.session()) ? showApp() : showLogin();
+    const session = await api.session();
+    if (session && (AUTH_LINK === "invite" || AUTH_LINK === "recovery")) showLogin(true);
+    else if (session) { if (/access_token=/.test(location.hash)) history.replaceState(null, "", "/admin/"); showApp(); }
+    else showLogin();
   })();
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/" }).catch(() => {});
