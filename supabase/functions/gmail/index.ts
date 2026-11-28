@@ -1,0 +1,412 @@
+// Gmail connector for the Orders app: uses the order@ Google Workspace mailbox
+// (via the official Gmail API) to show each customer's email conversations in
+// their order, send replies from order@, notify about new customer emails, and
+// send the automatic "inquiry received" email.
+//
+// Routes (deploy with --no-verify-jwt; each route checks access itself):
+//   POST /gmail            app actions, needs a signed-in user's token
+//   GET  /gmail/oauth      Google sign-in callback (checks a one-time state)
+//   POST /gmail/sync       mailbox check + auto-reply, needs the x-push-secret header
+//
+// Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PUSH_SECRET
+
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const SB_URL = Deno.env.get("SUPABASE_URL")!;
+const admin = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const CLIENT_ID = Deno.env.get("GOOGLE_CLIENT_ID") ?? "";
+const CLIENT_SECRET = Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "";
+const INTERNAL_SECRET = Deno.env.get("PUSH_SECRET") ?? "";
+const REDIRECT_URI = `${SB_URL}/functions/v1/gmail/oauth`;
+const DOMAIN = "homepaintedplatters.com";
+const APP_URL = "https://www.homepaintedplatters.com/admin/";
+const SCOPES = [
+  "openid", "email",
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.send",
+].join(" ");
+const ORIGINS = ["https://www.homepaintedplatters.com", "https://homepaintedplatters.com"];
+const PLATTERS: Record<string, string> = {
+  "9in-round": '9" Round', "11in-round": '11" Round', "14x11-wavy": '14" x 11" Wavy',
+  "15x11-rectangle": '15" x 11" Rectangle', "15x11-oval": '15" x 11" Oval',
+};
+
+type Dict = Record<string, any>;
+
+// ---------- Google auth ----------
+async function getAuth(): Promise<Dict | null> {
+  const { data } = await admin.from("gmail_auth").select("*").eq("id", 1).maybeSingle();
+  return data;
+}
+
+let tokenCache: { token: string; exp: number } | null = null;
+async function accessToken(auth: Dict): Promise<string> {
+  if (tokenCache && tokenCache.exp > Date.now() + 60_000) return tokenCache.token;
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: CLIENT_ID, client_secret: CLIENT_SECRET,
+      refresh_token: auth.refresh_token, grant_type: "refresh_token",
+    }),
+  });
+  const j = await res.json();
+  if (!res.ok) {
+    const msg = j.error === "invalid_grant" ? "Gmail access was removed or expired. Reconnect Gmail." : `Google error: ${j.error ?? res.status}`;
+    await admin.from("gmail_auth").update({ last_error: msg }).eq("id", 1);
+    throw new Error(msg);
+  }
+  tokenCache = { token: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 };
+  return j.access_token;
+}
+
+async function gmail(token: string, path: string, init: RequestInit = {}) {
+  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(j?.error?.message ?? `Gmail error ${res.status}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return j;
+}
+
+// ---------- message parsing ----------
+const header = (m: Dict, name: string) =>
+  (m.payload?.headers ?? []).find((h: Dict) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "";
+
+function b64urlToBytes(s: string) {
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+const decodeText = (s: string) => new TextDecoder().decode(b64urlToBytes(s));
+
+function parseAddress(v: string) {
+  const m = v.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>/);
+  return m ? { name: m[1].trim(), email: m[2].trim().toLowerCase() } : { name: "", email: v.trim().toLowerCase() };
+}
+
+function htmlToText(h: string) {
+  return h
+    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|tr|h\d)>/gi, "\n")
+    .replace(/<blockquote[\s\S]*?<\/blockquote>/gi, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// Hide the quoted earlier conversation that email apps append to replies.
+function splitQuoted(t: string) {
+  const markers = [
+    /\n[^\n]*On [^\n]{5,200}(?:\n[^\n]{0,120})?wrote:\s*\n/,
+    /\n-{2,}\s*Original Message\s*-{2,}/i,
+    /\n_{5,}\s*\nFrom: /,
+    /\nFrom: [^\n]+\n(?:Sent|Date): /,
+  ];
+  let cut = t.length;
+  for (const re of markers) { const m = t.match(re); if (m && m.index! < cut) cut = m.index!; }
+  let main = t.slice(0, cut);
+  main = main.split("\n").filter((l, i, a) => !(l.startsWith(">") && a.slice(i).every((x) => x.startsWith(">") || !x.trim()))).join("\n");
+  return { text: main.trim(), quoted: t.slice(cut).trim() };
+}
+
+function walk(part: Dict, out: Dict) {
+  const mt = part.mimeType ?? "";
+  if (part.filename && part.body?.attachmentId) {
+    out.attachments.push({ filename: part.filename, mimeType: mt, size: part.body.size ?? 0, attachmentId: part.body.attachmentId });
+  } else if (mt === "text/plain" && part.body?.data && out.text == null) out.text = decodeText(part.body.data);
+  else if (mt === "text/html" && part.body?.data && out.html == null) out.html = decodeText(part.body.data);
+  for (const p of part.parts ?? []) walk(p, out);
+}
+
+function parseMessage(m: Dict, me: string) {
+  const out: Dict = { text: null, html: null, attachments: [] };
+  walk(m.payload ?? {}, out);
+  const raw = out.text ?? (out.html ? htmlToText(out.html) : (m.snippet ?? ""));
+  const { text, quoted } = splitQuoted("\n" + raw.replace(/\r\n/g, "\n"));
+  const from = parseAddress(header(m, "From"));
+  return {
+    id: m.id, threadId: m.threadId,
+    date: new Date(Number(m.internalDate)).toISOString(),
+    from, to: header(m, "To"), subject: header(m, "Subject"),
+    messageId: header(m, "Message-ID") || header(m, "Message-Id"),
+    text, hasQuoted: !!quoted,
+    attachments: out.attachments,
+    outgoing: from.email === me.toLowerCase(),
+  };
+}
+
+async function conversation(token: string, me: string, email: string) {
+  const q = encodeURIComponent(`(from:${email} OR to:${email}) -in:chats -in:drafts`);
+  const list = await gmail(token, `messages?q=${q}&maxResults=40&includeSpamTrash=false`);
+  const ids: string[] = (list.messages ?? []).map((x: Dict) => x.id);
+  const msgs = await Promise.all(ids.map((id) => gmail(token, `messages/${id}?format=full`)));
+  return msgs.map((m) => parseMessage(m, me)).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// ---------- sending ----------
+const encWord = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(s)))}?=`;
+function bytesToB64(bytes: Uint8Array) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }
+
+async function sendMail(token: string, opts: { fromName: string; fromEmail: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string }) {
+  const lines = [
+    `From: ${encWord(opts.fromName)} <${opts.fromEmail}>`,
+    `To: ${opts.to}`,
+    `Subject: ${encWord(opts.subject)}`,
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+  ];
+  if (opts.inReplyTo) lines.push(`In-Reply-To: ${opts.inReplyTo}`, `References: ${opts.inReplyTo}`);
+  const body = bytesToB64(new TextEncoder().encode(opts.body)).replace(/.{76}/g, "$&\r\n");
+  const raw = bytesToB64(new TextEncoder().encode(lines.join("\r\n") + "\r\n\r\n" + body))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return gmail(token, "messages/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(opts.threadId ? { raw, threadId: opts.threadId } : { raw }),
+  });
+}
+
+async function settings() {
+  const { data } = await admin.from("site_settings").select("*").eq("id", 1).maybeSingle();
+  return data ?? {};
+}
+
+function niceFirstName(name: string | null) {
+  const first = (name ?? "").trim().split(/\s+/)[0] ?? "";
+  if (!first) return "there";
+  return first === first.toUpperCase() || first === first.toLowerCase()
+    ? first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : first;
+}
+
+function fillTemplate(t: string, inq: Dict) {
+  return t
+    .replace(/\{first_name\}/g, niceFirstName(inq.name))
+    .replace(/\{name\}/g, (inq.name ?? "").trim() || "there")
+    .replace(/\{platter\}/g, PLATTERS[inq.platter] ?? inq.platter ?? "platter");
+}
+
+// ---------- background: mailbox check & auto-reply ----------
+const SKIP_SENDERS = /(no-?reply|mailer-daemon|postmaster|usebasin|supabase|notifications?@|bounce)/i;
+
+async function notify(title: string, text: string, url: string, tag: string) {
+  await fetch(`${SB_URL}/functions/v1/send-push`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-push-secret": INTERNAL_SECRET },
+    body: JSON.stringify({ custom: true, title, text, url, tag }),
+  }).catch(() => {});
+}
+
+async function sync() {
+  const auth = await getAuth();
+  if (!auth || !CLIENT_ID) return { skipped: "not connected" };
+  const token = await accessToken(auth);
+  if (!auth.history_id) {
+    const p = await gmail(token, "profile");
+    await admin.from("gmail_auth").update({ history_id: String(p.historyId), last_sync_at: new Date().toISOString(), last_error: null }).eq("id", 1);
+    return { started: true };
+  }
+  let page: string | undefined, latest = auth.history_id;
+  const added = new Set<string>();
+  try {
+    do {
+      const h = await gmail(token, `history?startHistoryId=${auth.history_id}&historyTypes=messageAdded&labelId=INBOX${page ? `&pageToken=${page}` : ""}`);
+      for (const rec of h.history ?? []) for (const a of rec.messagesAdded ?? []) {
+        const labels: string[] = a.message?.labelIds ?? [];
+        if (labels.includes("INBOX") && !labels.includes("SENT") && !labels.includes("SPAM") && !labels.includes("DRAFT")) added.add(a.message.id);
+      }
+      latest = h.historyId ?? latest; page = h.nextPageToken;
+    } while (page);
+  } catch (e) {
+    if ((e as { status?: number }).status === 404) { // history too old: start fresh from now
+      const p = await gmail(token, "profile");
+      await admin.from("gmail_auth").update({ history_id: String(p.historyId), last_sync_at: new Date().toISOString() }).eq("id", 1);
+      return { reset: true };
+    }
+    throw e;
+  }
+  let matched = 0;
+  for (const id of added) {
+    const m = await gmail(token, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
+    const from = parseAddress(header(m, "From"));
+    if (!from.email || from.email === auth.email.toLowerCase() || from.email.endsWith("@" + DOMAIN) || SKIP_SENDERS.test(from.email)) continue;
+    const { data: inq } = await admin.from("inquiries").select("id,name,status")
+      .ilike("email", from.email.replace(/[\\%_]/g, "\\$&")).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (!inq) continue;
+    matched++;
+    await admin.from("inquiries").update({ email_unread: true, last_email_at: new Date(Number(m.internalDate)).toISOString() }).eq("id", inq.id);
+    await notify(`New email from ${inq.name || from.name || from.email}`, header(m, "Subject") || m.snippet || "", `/admin/#/o/${encodeURIComponent(inq.id)}`, `email-${id}`);
+  }
+  await admin.from("gmail_auth").update({ history_id: String(latest), last_sync_at: new Date().toISOString(), last_error: null }).eq("id", 1);
+  return { checked: added.size, matched };
+}
+
+async function autoReply(inquiryId: string) {
+  const s = await settings();
+  if (!s.auto_reply_enabled) return { skipped: "auto-reply off" };
+  const auth = await getAuth();
+  if (!auth) return { skipped: "not connected" };
+  const { data: inq } = await admin.from("inquiries").select("*").eq("id", inquiryId).maybeSingle();
+  if (!inq || !inq.email || inq.status !== "new" || inq.source !== "website" || inq.raw?.imported) return { skipped: "not eligible" };
+  const token = await accessToken(auth);
+  await sendMail(token, {
+    fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: inq.email,
+    subject: fillTemplate(s.auto_reply_subject, inq), body: fillTemplate(s.auto_reply_body, inq),
+  });
+  await admin.from("inquiries").update({ last_email_at: new Date().toISOString() }).eq("id", inq.id);
+  await admin.from("site_settings").update({ auto_reply_last_sent_at: new Date().toISOString() }).eq("id", 1);
+  return { sent: true };
+}
+
+// ---------- HTTP ----------
+const page = (title: string, msg: string) => new Response(
+  `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>${title}</title>
+   <body style="font-family:-apple-system,system-ui,sans-serif;background:#F8F6F3;color:#2B2B2B;padding:40px 20px;text-align:center">
+   <h2 style="font-family:Georgia,serif;font-weight:normal">${title}</h2><p>${msg}</p>
+   <p><a href="${APP_URL}#/site/email" style="color:#2B2B2B">Back to the Orders app</a></p></body>`,
+  { headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+Deno.serve(async (req) => {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/\/+$/, "");
+
+  // Google sign-in callback
+  if (path.endsWith("/oauth")) {
+    const code = url.searchParams.get("code"), state = url.searchParams.get("state") ?? "";
+    if (url.searchParams.get("error")) return page("Gmail not connected", "Google sign-in was cancelled.");
+    const { data: st } = await admin.from("gmail_oauth_states").select("*").eq("state", state).maybeSingle();
+    await admin.from("gmail_oauth_states").delete().eq("state", state);
+    if (!code || !st || Date.now() - new Date(st.created_at).getTime() > 15 * 60_000) {
+      return page("Link expired", "Please start again from the app: Edit Website → General → Email.");
+    }
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, client_id: CLIENT_ID, client_secret: CLIENT_SECRET, redirect_uri: REDIRECT_URI, grant_type: "authorization_code" }),
+    });
+    const tok = await res.json();
+    if (!res.ok || !tok.refresh_token) return page("Gmail not connected", `Google didn't grant access (${tok.error ?? "no refresh token"}). Please try again.`);
+    const profile = await gmail(tok.access_token, "profile");
+    const email = String(profile.emailAddress).toLowerCase();
+    if (!email.endsWith("@" + DOMAIN)) {
+      await fetch(`https://oauth2.googleapis.com/revoke?token=${tok.refresh_token}`, { method: "POST" }).catch(() => {});
+      return page("Wrong account", `Please sign in with an @${DOMAIN} account (you signed in as ${email}).`);
+    }
+    tokenCache = null;
+    await admin.from("gmail_auth").upsert({ id: 1, email, refresh_token: tok.refresh_token, history_id: String(profile.historyId), connected_at: new Date().toISOString(), last_error: null });
+    return Response.redirect(`${APP_URL}?gmail=connected#/site/email`, 302);
+  }
+
+  // Background jobs (database cron + new-inquiry trigger)
+  if (path.endsWith("/sync")) {
+    if (!INTERNAL_SECRET || req.headers.get("x-push-secret") !== INTERNAL_SECRET) return new Response("forbidden", { status: 403 });
+    const body = await req.json().catch(() => ({}));
+    try {
+      const out = body.action === "autoreply" ? await autoReply(body.id) : await sync();
+      return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
+    } catch (e) {
+      console.error(e);
+      await admin.from("gmail_auth").update({ last_error: (e as Error).message }).eq("id", 1);
+      return new Response(JSON.stringify({ error: (e as Error).message }), { status: 500 });
+    }
+  }
+
+  // App actions
+  const origin = req.headers.get("origin") ?? "";
+  const cors = {
+    "Access-Control-Allow-Origin": ORIGINS.includes(origin) ? origin : ORIGINS[0],
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin",
+  };
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST") return json({ error: "method" }, 405);
+  const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const { data: me } = await admin.auth.getUser(jwt);
+  if (!me?.user) return json({ error: "Please sign in again." }, 401);
+
+  const body = await req.json().catch(() => ({}));
+  try {
+    const auth = await getAuth();
+    switch (body.action) {
+      case "status":
+        return json({ configured: !!CLIENT_ID && !!CLIENT_SECRET, connected: !!auth, email: auth?.email ?? null, last_sync_at: auth?.last_sync_at ?? null, last_error: auth?.last_error ?? null });
+
+      case "connect_url": {
+        if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: "Google sign-in isn't set up yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET missing in Supabase)." }, 503);
+        const state = crypto.randomUUID() + crypto.randomUUID();
+        await admin.from("gmail_oauth_states").delete().lt("created_at", new Date(Date.now() - 3600_000).toISOString());
+        await admin.from("gmail_oauth_states").insert({ state });
+        const p = new URLSearchParams({
+          client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, response_type: "code", scope: SCOPES,
+          access_type: "offline", prompt: "consent", include_granted_scopes: "true", state,
+          login_hint: `order@${DOMAIN}`, hd: DOMAIN,
+        });
+        return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${p}` });
+      }
+
+      case "disconnect": {
+        if (auth) await fetch(`https://oauth2.googleapis.com/revoke?token=${auth.refresh_token}`, { method: "POST" }).catch(() => {});
+        await admin.from("gmail_auth").delete().eq("id", 1);
+        tokenCache = null;
+        return json({ ok: true });
+      }
+    }
+
+    if (!auth) return json({ connected: false });
+    const token = await accessToken(auth);
+
+    switch (body.action) {
+      case "thread": {
+        const { data: inq } = await admin.from("inquiries").select("id,email").eq("id", body.inquiry_id).maybeSingle();
+        if (!inq?.email) return json({ connected: true, account: auth.email, messages: [] });
+        const messages = await conversation(token, auth.email, inq.email.toLowerCase());
+        await admin.from("inquiries").update({ email_unread: false }).eq("id", inq.id);
+        return json({ connected: true, account: auth.email, messages });
+      }
+
+      case "send": {
+        const text = String(body.text ?? "").trim();
+        if (!text) return json({ error: "Write a message first." }, 400);
+        const { data: inq } = await admin.from("inquiries").select("id,email,name").eq("id", body.inquiry_id).maybeSingle();
+        if (!inq?.email) return json({ error: "This order has no email address." }, 400);
+        const s = await settings();
+        const convo = await conversation(token, auth.email, inq.email.toLowerCase());
+        const last = convo[convo.length - 1];
+        const subject = last ? (/^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject || "Your Home Painted Platters inquiry"}`) : "Your Home Painted Platters inquiry";
+        const sent = await sendMail(token, {
+          fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: inq.email,
+          subject, body: text, threadId: last?.threadId, inReplyTo: last?.messageId || undefined,
+        });
+        const full = await gmail(token, `messages/${sent.id}?format=full`);
+        await admin.from("inquiries").update({ last_email_at: new Date().toISOString() }).eq("id", inq.id);
+        return json({ ok: true, message: parseMessage(full, auth.email) });
+      }
+
+      case "attachment": {
+        const a = await gmail(token, `messages/${encodeURIComponent(body.message_id)}/attachments/${encodeURIComponent(body.attachment_id)}`);
+        return json({ data: String(a.data).replace(/-/g, "+").replace(/_/g, "/") });
+      }
+
+      case "test_autoreply": {
+        const s = await settings();
+        const sample = { name: (me.user.email ?? "").split("@")[0], platter: "15x11-oval" };
+        await sendMail(token, {
+          fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: auth.email,
+          subject: "[Test] " + fillTemplate(body.subject ?? s.auto_reply_subject, sample),
+          body: fillTemplate(body.body ?? s.auto_reply_body, sample),
+        });
+        return json({ ok: true, to: auth.email });
+      }
+    }
+    return json({ error: "Unknown action" }, 400);
+  } catch (e) {
+    console.error(e);
+    return json({ error: (e as Error).message }, 502);
+  }
+});

@@ -317,6 +317,10 @@
           <div class="srow-name">Announcement, lead time &amp; main photo</div>
           <div class="srow-sub">${s.banner_text ? "Banner: " + esc(s.banner_text) : "No banner"} · ${esc(s.lead_time || "")}</div>
         </div></div>
+        <div class="srow"><div class="srow-main" data-goto="#/site/email">
+          <div class="srow-name">Email &amp; auto-reply</div>
+          <div class="srow-sub">${s.auto_reply_enabled ? "Auto-reply on" : "Auto-reply off"} · Gmail connection for order emails</div>
+        </div></div>
         <div class="srow"><div class="srow-main" data-team>
           <div class="srow-name">Team</div>
           <div class="srow-sub">Who can sign in to this app · invite or remove people</div>
@@ -543,6 +547,44 @@
     window.scrollTo(0, 0);
   }
 
+  // ---------- email (Gmail) & auto-reply ----------
+  async function renderEmail() {
+    view().innerHTML = `<div class="empty"><div>Loading…</div></div>`;
+    let st;
+    try { st = await api.gmail({ action: "status" }); } catch (e) { st = { error: e.message }; }
+    if (location.hash !== "#/site/email") return;
+    const s = data.settings;
+    const ago = st.last_sync_at ? new Date(st.last_sync_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    const conn = st.error ? `<div class="srow-sub">${esc(st.error)}</div>`
+      : !st.configured ? `<div class="srow-sub">Google sign-in isn't set up yet. Ask your developer to finish the Google setup.</div>`
+      : st.connected ? `<div class="srow-name">Connected: ${esc(st.email)}</div><div class="srow-sub">${st.last_error ? `<span class="so">${esc(st.last_error)}</span>` : `Checking for new emails every few minutes${ago ? " · last checked " + esc(ago) : ""}`}</div>`
+      : `<div class="srow-name">Not connected</div><div class="srow-sub">Connect order@homepaintedplatters.com to see and reply to emails inside each order.</div>`;
+    view().innerHTML = `
+      <form class="detail" id="email-form" autocomplete="off">
+        <h2>Email &amp; auto-reply</h2>
+        <div class="section-title">Gmail</div>
+        <div class="section">
+          <div class="srow"><div class="srow-main" style="cursor:default">${conn}</div></div>
+          ${st.configured ? `<div class="srow">${st.connected
+            ? `<button type="button" class="btn-lite" data-gmail-connect>Reconnect</button><button type="button" class="btn-lite danger" data-gmail-disconnect>Disconnect</button>`
+            : `<button type="button" class="btn" data-gmail-connect>Connect Gmail</button>`}</div>` : ""}
+        </div>
+
+        <div class="section-title">Automatic "inquiry received" email</div>
+        <div class="section">
+          ${toggle("Send automatically", st.connected ? "Emails each new website inquiry right away, from " + (st.email || "order@") : "Connect Gmail first", "auto_reply_enabled", !!s.auto_reply_enabled, "green")}
+          ${field("From name", "email_from_name", s.email_from_name, { placeholder: "Home Painted Platters" })}
+          ${field("Subject", "auto_reply_subject", s.auto_reply_subject)}
+          ${field("Message", "auto_reply_body", s.auto_reply_body, { textarea: true })}
+        </div>
+        <p class="site-note">You can use <b>{first_name}</b>, <b>{name}</b> and <b>{platter}</b>; they're filled in for each customer. Customer replies land in that order's Emails.</p>
+        <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+        ${st.connected ? `<button type="button" class="link-btn" data-autoreply-test>Send me a test (to ${esc(st.email)})</button>` : ""}
+      </form>`;
+    const ta = view().querySelector('[name="auto_reply_body"]'); if (ta) ta.style.minHeight = "220px";
+    window.scrollTo(0, 0);
+  }
+
   // ---------- routing ----------
   async function render(hash) {
     if (!data) view().innerHTML = `<div class="empty"><div>Loading…</div></div>`;
@@ -557,6 +599,7 @@
     else if (hash === "#/site/settings") renderForm("settings", "1");
     else if (hash === "#/site/team") renderTeam();
     else if (hash === "#/site/password") renderPassword();
+    else if (hash === "#/site/email") renderEmail();
     else renderOverview();
   }
 
@@ -566,6 +609,23 @@
     if (!inSite()) return;
     const t = e.target;
     if (t.closest("[data-team]")) { location.hash = "#/site/team"; return; }
+    const go = t.closest("[data-goto]"); if (go) { location.hash = go.dataset.goto; return; }
+    if (t.closest("[data-gmail-connect]")) {
+      try { const r = await api.gmail({ action: "connect_url" }); location.href = r.url; }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    if (t.closest("[data-gmail-disconnect]")) {
+      if (!confirm("Disconnect Gmail? Emails will stop showing in orders and the auto-reply will stop until you reconnect.")) return;
+      try { await api.gmail({ action: "disconnect" }); toast("Gmail disconnected"); renderEmail(); } catch (err) { toast(err.message); }
+      return;
+    }
+    if (t.closest("[data-autoreply-test]")) {
+      const f = $("email-form"); const b = t.closest("button"); b.disabled = true;
+      try { const r = await api.gmail({ action: "test_autoreply", subject: f.auto_reply_subject.value, body: f.auto_reply_body.value }); toast("Test sent to " + r.to); }
+      catch (err) { toast(err.message); } finally { b.disabled = false; }
+      return;
+    }
     if (t.closest("[data-password]")) { location.hash = "#/site/password"; return; }
     const rs = t.closest("[data-resend]");
     if (rs) { invite(rs.dataset.resend, rs); return; }
@@ -614,6 +674,19 @@
   });
   view().addEventListener("submit", async (e) => {
     if (!inSite()) return;
+    if (e.target.id === "email-form") {
+      e.preventDefault();
+      const f = e.target, btn = f.querySelector('button[type="submit"]');
+      const on = !!f.querySelector('[name="auto_reply_enabled"]')?.checked;
+      if (!f.auto_reply_subject.value.trim() || !f.auto_reply_body.value.trim()) { toast("Subject and message can't be empty"); return; }
+      btn.disabled = true;
+      try {
+        await save("site_settings", { id: 1, auto_reply_enabled: on, email_from_name: f.email_from_name.value.trim() || "Home Painted Platters",
+          auto_reply_subject: f.auto_reply_subject.value.trim(), auto_reply_body: f.auto_reply_body.value.replace(/\s+$/, "") }, on ? "Saved. Auto-reply is on" : "Saved");
+        location.hash = "#/site";
+      } catch (err) { toast("Couldn't save. Try again."); btn.disabled = false; }
+      return;
+    }
     if (e.target.id === "password-form") {
       e.preventDefault();
       const f = e.target;

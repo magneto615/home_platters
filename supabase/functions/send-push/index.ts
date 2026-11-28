@@ -38,7 +38,14 @@ Deno.serve(async (req) => {
   const { count } = await supabase.from("inquiries")
     .select("id", { count: "exact", head: true }).eq("status", "new").eq("is_read", false);
 
-  const payload = JSON.stringify({
+  // body.custom: a ready-made notification (e.g. "New email from ...") from the gmail function
+  const payload = JSON.stringify(body.custom ? {
+    title: String(body.title ?? "Orders").slice(0, 120),
+    body: String(body.text ?? "").replace(/\s+/g, " ").slice(0, 160),
+    url: String(body.url ?? "/admin/"),
+    tag: String(body.tag ?? "orders"),
+    badge: count ?? undefined,
+  } : {
     title: `New inquiry from ${name}`,
     body: [platter, message].filter(Boolean).join(" · ") || "Tap to view",
     url: body.id ? `/admin/#/o/${encodeURIComponent(body.id)}` : "/admin/",

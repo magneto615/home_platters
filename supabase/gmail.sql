@@ -1,0 +1,75 @@
+-- Gmail connection for order@ (Orders app emails). Only server functions can
+-- read these tables: row-level security is on and there are no policies.
+
+create table if not exists public.gmail_auth (
+  id            int primary key default 1 check (id = 1),
+  email         text not null,
+  refresh_token text not null,
+  history_id    text,                 -- where the mailbox check left off
+  connected_at  timestamptz not null default now(),
+  last_sync_at  timestamptz,
+  last_error    text
+);
+alter table public.gmail_auth enable row level security;
+
+create table if not exists public.gmail_oauth_states (
+  state      text primary key,
+  created_at timestamptz not null default now()
+);
+alter table public.gmail_oauth_states enable row level security;
+
+-- New-email marker on orders
+alter table public.inquiries add column if not exists email_unread boolean not null default false;
+alter table public.inquiries add column if not exists last_email_at timestamptz;
+
+-- Auto-reply ("inquiry received") settings, editable in the app
+alter table public.site_settings add column if not exists auto_reply_enabled boolean not null default false;
+alter table public.site_settings add column if not exists email_from_name text not null default 'Home Painted Platters';
+alter table public.site_settings add column if not exists auto_reply_subject text not null default 'We received your inquiry – Home Painted Platters';
+alter table public.site_settings add column if not exists auto_reply_body text not null default
+'Hi {first_name},
+
+Thank you so much for reaching out about a hand-painted platter! I''ve received your inquiry and will be in touch soon to talk through the details.
+
+If you have more photos of the home, you can simply reply to this email and attach them.
+
+Warmly,
+Eleni
+Home Painted Platters
+homepaintedplatters.com';
+alter table public.site_settings add column if not exists auto_reply_last_sent_at timestamptz;
+
+revoke all on public.gmail_auth, public.gmail_oauth_states from anon, authenticated;
+
+-- New inquiry: push notification (existing) + auto-reply request to the gmail function.
+-- Replace PUSH_SECRET_HERE with the real secret when running by hand.
+create or replace function public.notify_new_inquiry() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'new' and not new.is_read and coalesce(new.raw->>'imported', '') <> 'true' then
+    perform net.http_post(
+      url     := 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/send-push',
+      body    := jsonb_build_object('id', new.id, 'name', new.name, 'platter', new.platter, 'message', left(new.message, 200)),
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', 'PUSH_SECRET_HERE')
+    );
+    if new.source = 'website' and new.email is not null then
+      perform net.http_post(
+        url     := 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/gmail/sync',
+        body    := jsonb_build_object('action', 'autoreply', 'id', new.id),
+        headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', 'PUSH_SECRET_HERE')
+      );
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- Check the mailbox for new customer emails every 3 minutes
+create extension if not exists pg_cron;
+select cron.unschedule('gmail-sync') where exists (select 1 from cron.job where jobname = 'gmail-sync');
+select cron.schedule('gmail-sync', '*/3 * * * *', $cron$
+  select net.http_post(
+    url     := 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/gmail/sync',
+    body    := '{"action":"sync"}'::jsonb,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', 'PUSH_SECRET_HERE')
+  );
+$cron$);

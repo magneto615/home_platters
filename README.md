@@ -49,7 +49,7 @@ Project: **home-platters** (dashboard: `https://supabase.com/dashboard/project/h
 | `site_settings` | Banner text, lead time, main photo | Public |
 | `push_subscriptions` | Phones signed up for notifications | Each user's own |
 
-Setup SQL: `supabase/schema.sql`, `supabase/site_content.sql`, `supabase/push.sql`
+Setup SQL: `supabase/schema.sql`, `supabase/site_content.sql`, `supabase/push.sql`, `supabase/gmail.sql`
 (`push.sql` contains a placeholder `PUSH_SECRET_HERE` for the real secret).
 
 **Storage buckets**: `inquiry-photos` (private, customer uploads) and `site-images` (public, website photos).
@@ -62,10 +62,11 @@ Setup SQL: `supabase/schema.sql`, `supabase/site_content.sql`, `supabase/push.sq
 | `send-push` | Sends notifications; called by the database trigger with a secret header | No (secret header) |
 | `manage-users` | Team page: list, invite, remove logins | Yes |
 | `stage-photo` | AI photo staging via OpenAI (switched off until a key is added) | Yes |
+| `gmail` | Connects the order@ Google Workspace mailbox: shows each customer's email conversations in their order, sends replies and the automatic "inquiry received" email from order@, and checks for new customer emails every 3 minutes (database cron `gmail-sync`) | App actions: yes. `/gmail/oauth`: one-time state. `/gmail/sync`: secret header |
 | `basin-webhook` | Optional receiver if Basin's paid webhook feature is ever used | Secret in URL |
 
 **Function secrets** (Dashboard → Edge Functions → Secrets; values are never stored in this repo):
-`PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `BASIN_WEBHOOK_TOKEN`, and optionally
+`PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `BASIN_WEBHOOK_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optionally
 `OPENAI_API_KEY` / `OPENAI_IMAGE_MODEL`.
 
 **Keys**: the **anon** key in `admin/config.js` and `js/site-content.js` is meant to be public; the data
@@ -88,6 +89,12 @@ repository or in any page.
   (the code is only used when "Save password" is tapped; it expires in 1 hour).
 - Connecting your own email sending (Supabase → Authentication → SMTP, e.g. Gmail app password or
   Resend) removes the 2-per-hour limit and allows custom, preview-safe email templates.
+
+**Email in orders (Gmail)** — Edit Website → General → **Email & auto-reply**: connect
+order@homepaintedplatters.com (Google sign-in, read + send only), turn the automatic "inquiry received"
+email on/off and edit its wording. The Gmail connection is stored only in the private `gmail_auth` table.
+To cut access instantly: Disconnect in the app, or remove "Home Painted Platters Orders" at
+myaccount.google.com → Security → Third-party apps (signed in as order@).
 
 **Change your password** — Edit Website → General → Change my password.
 

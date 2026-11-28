@@ -82,6 +82,32 @@
   .card { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; padding: 14px;
     margin: 8px 0; background: #fff; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
   .card:active { background: var(--gold-soft); }
+  /* email conversation */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(184,147,90,.25); border-top-color: var(--gold); animation: spin .8s linear infinite; display: inline-block; flex: none; }
+  .mail-loading { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); font-size: 14px; padding: 22px; background: #fff; border: 1px solid var(--line); border-radius: 14px; margin: 14px 0; }
+  .mail-note { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 14px 0; font-size: 14px; color: var(--ink2); }
+  .mail-note a { color: var(--ink); }
+  .thread { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
+  .bubble { max-width: 88%; padding: 10px 13px 9px; border-radius: 16px; background: #fff; border: 1px solid var(--line); align-self: flex-start; }
+  .bubble.out { align-self: flex-end; background: var(--gold-soft); border-color: #E7D7BE; }
+  .bubble-meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: flex; gap: 8px; justify-content: space-between; }
+  .bubble-meta b { color: var(--ink2); font-weight: 600; }
+  .bubble-subj { font-size: 12px; font-weight: 600; color: var(--ink2); margin-bottom: 4px; }
+  .bubble-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.45; }
+  .bubble-quoted { font-size: 11px; color: var(--muted); margin-top: 6px; font-style: italic; }
+  .att-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .att-grid a { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--beige); display: grid; place-items: center; }
+  .att-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .att-file { display: inline-flex; align-items: center; gap: 6px; margin: 6px 6px 0 0; padding: 6px 10px; border-radius: 10px; background: var(--cream); border: 1px solid var(--line); font-size: 12px; color: var(--ink); text-decoration: none; cursor: pointer; }
+  .reply-box { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 6px 0 14px; }
+  .reply-box textarea { width: 100%; min-height: 90px; border: 0; outline: none; resize: vertical; font-size: 16px; background: none; }
+  .reply-box .row-end { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .reply-box .from { font-size: 11px; color: var(--muted); }
+  .reply-box .btn { width: auto; padding: 10px 18px; }
+  .mail-dot { display: inline-flex; vertical-align: -3px; margin-right: 6px; }
+  .mail-dot svg { width: 16px; height: 16px; stroke: var(--st-new); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
   /* swipe rows */
   .swipe { position: relative; margin: 8px 0; border-radius: 14px; overflow: hidden; background: var(--cream); }
   .swipe .card { margin: 0; position: relative; z-index: 1; touch-action: pan-y; will-change: transform;
@@ -365,6 +391,15 @@
         }
         return data;
       },
+      async gmail(body) {
+        const { data, error } = await sb.functions.invoke("gmail", { body });
+        if (error) {
+          let msg = "Couldn't reach Gmail. Try again.";
+          try { msg = (await error.context.json()).error || msg; } catch {}
+          throw new Error(msg);
+        }
+        return data;
+      },
       async manageUsers(body) {
         const { data, error } = await sb.functions.invoke("manage-users", { body });
         if (error) {
@@ -389,7 +424,7 @@
       },
       async list() {
         const { data, error } = await sb.from("inquiries")
-          .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes")
+          .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes,email_unread,last_email_at")
           .order("created_at", { ascending: false }).limit(1000);
         if (error) throw error; return data;
       },
@@ -411,7 +446,7 @@
       { id: "d1", created_at: ago(2), source: "website", name: "Sarah Mitchell", email: "sarah@example.com", phone: null,
         address: "42 Maple Lane, Montclair, NJ", platter: "15x11-oval", stand: "large",
         message: "Hi! We just closed on our first house and I'd love a platter as a surprise for my husband. Our anniversary is Dec 20 — is that possible?",
-        photos: ["/images/smiths.jpg"], status: "new", is_read: false, price: null, tracking: null, notes: null },
+        photos: ["/images/smiths.jpg"], status: "new", is_read: false, price: null, tracking: null, notes: null, email_unread: true },
       { id: "d2", created_at: ago(26), source: "instagram", name: "The Okafor Family", email: "okafor@example.com", phone: "201-555-0144",
         address: "", platter: "11in-round", stand: "small", message: "Saw your post! Housewarming gift for my sister.",
         photos: [], status: "new", is_read: true, price: null, tracking: null, notes: null },
@@ -425,6 +460,7 @@
         address: "21 Cobblestone Road", platter: "15x11-rectangle", stand: "large", message: "Our colonial!", photos: ["/images/bartletts.jpg"],
         status: "delivered", is_read: true, price: 170, tracking: null, notes: "Loved it" },
     ];
+    const demoMail = {};
     const demoSite = {
       site_products: [
         { id: "p1", sort: 10, name: '9" Plate', price: 105, price_suffix: "", tagline: null, description: "Charming compact size for smaller spaces", options: [], shipping_size: "8", sold_out: false, visible: true },
@@ -439,7 +475,7 @@
       ],
       site_gallery: ["bartletts", "fries", "god-bless", "brodys", "smiths", "diamante"].map((n, i) =>
         ({ id: "g" + i, sort: (i + 1) * 10, image_url: `/images/${n}-full.jpg`, title: ['15" x 11" Rectangular', '15" x 11" Oval', '9" Round', '11" Round', '14" x 11" Wavy', '15" x 11" Oval'][i], caption: "Sample caption", alt: "", visible: true })),
-      site_settings: [{ id: 1, banner_text: "", lead_time: "2-3 weeks", hero_image_url: "/images/group-plates.jpg" }],
+      site_settings: [{ id: 1, banner_text: "", lead_time: "2-3 weeks", hero_image_url: "/images/group-plates.jpg", auto_reply_enabled: false, email_from_name: "Home Painted Platters", auto_reply_subject: "We received your inquiry – Home Painted Platters", auto_reply_body: "Hi {first_name},\n\nThank you so much for reaching out about a hand-painted platter! I've received your inquiry and will be in touch soon to talk through the details.\n\nWarmly,\nEleni" }],
     };
     api = {
       async session() { return { demo: true }; },
@@ -457,6 +493,28 @@
       async deleteSiteImage() {},
       async savePush() {}, async deletePush() {},
       async stagePhoto(image) { await new Promise((r) => setTimeout(r, 1500)); return { image }; },
+      async gmail(body) {
+        await new Promise((r) => setTimeout(r, 400));
+        if (body.action === "status") return { configured: true, connected: true, email: "order@homepaintedplatters.com", last_sync_at: new Date().toISOString() };
+        if (body.action === "thread") {
+          demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || [
+            { id: "m1", date: new Date(Date.now() - 86400e3).toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: "We received your inquiry", text: "Hi Sarah,\n\nThank you so much for reaching out about a hand-painted platter! I've received your inquiry and will be in touch soon.\n\nWarmly,\nEleni", attachments: [], outgoing: true },
+            { id: "m2", date: new Date(Date.now() - 3600e3).toISOString(), from: { name: "Sarah Mitchell", email: "sarah@example.com" }, subject: "Re: We received your inquiry", text: "Thank you! Here's another angle of the house. Could you include our dog on the porch?", hasQuoted: true, attachments: [{ filename: "house-side.jpg", mimeType: "image/jpeg", size: 120000, attachmentId: "a1" }], outgoing: false },
+          ];
+          return { connected: true, account: "order@homepaintedplatters.com", messages: demoMail[body.inquiry_id] };
+        }
+        if (body.action === "send") {
+          const m = { id: "m" + Date.now(), date: new Date().toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: "Re: We received your inquiry", text: body.text, attachments: [], outgoing: true };
+          (demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || []).push(m);
+          return { ok: true, message: m };
+        }
+        if (body.action === "attachment") {
+          const r = await fetch("/images/smiths.jpg"); const b = new Uint8Array(await r.arrayBuffer()); let s = ""; for (const x of b) s += String.fromCharCode(x);
+          return { data: btoa(s) };
+        }
+        if (body.action === "connect_url") return { url: "#/site/email" };
+        return { ok: true, to: "order@homepaintedplatters.com" };
+      },
       async manageUsers(body) {
         if (body.action === "list") return { me: "u1", users: [
           { id: "u1", email: "eleni@example.com", pending: false, last_sign_in_at: new Date().toISOString() },
@@ -596,7 +654,7 @@
       <button class="card" data-id="${esc(r.id)}">
         <span class="dot ${r.is_read ? "read" : ""}" aria-label="${r.is_read ? "" : "Unread"}"></span>
         <span class="card-body">
-          <span class="card-top"><span class="card-name">${esc(r.name || r.email || "No name")}</span><span class="card-date">${esc(relDate(r.created_at))}</span></span>
+          <span class="card-top"><span class="card-name">${r.email_unread ? `<span class="mail-dot" title="New email">${SW_ICON.read}</span>` : ""}${esc(r.name || r.email || "No name")}</span><span class="card-date">${esc(relDate(r.created_at))}</span></span>
           <span class="card-sub">${pill(r.status)}&nbsp; ${esc([platterLabel(r.platter), money(r.price)].filter(Boolean).join(" · "))}</span>
           ${r.message ? `<span class="card-msg">${esc(r.message)}</span>` : ""}
         </span>
@@ -612,6 +670,79 @@
     renderList(); window.scrollTo(0, 0);
   });
   $("search").addEventListener("input", (e) => { query = e.target.value; renderList(); });
+  // ---------- email conversation (Gmail) ----------
+  const fmtMailDate = (iso) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const mailBubble = (m) => `
+    <div class="bubble ${m.outgoing ? "out" : ""}">
+      <div class="bubble-meta"><b>${esc(m.outgoing ? "You" : (m.from?.name || m.from?.email || ""))}</b><span>${esc(fmtMailDate(m.date))}</span></div>
+      ${m.subject && !/^re:/i.test(m.subject) ? `<div class="bubble-subj">${esc(m.subject)}</div>` : ""}
+      <div class="bubble-text">${esc(m.text || "(no text)")}</div>
+      ${m.hasQuoted ? `<div class="bubble-quoted">Earlier messages hidden</div>` : ""}
+      ${(m.attachments || []).length ? `<div class="att-grid">${m.attachments.filter((a) => a.mimeType.startsWith("image/")).map((a) =>
+          `<a data-att="${esc(m.id)}|${esc(a.attachmentId)}|${esc(a.mimeType)}" target="_blank" rel="noopener"><span class="spin"></span></a>`).join("")}</div>
+        ${m.attachments.filter((a) => !a.mimeType.startsWith("image/")).map((a) =>
+          `<a class="att-file" data-file="${esc(m.id)}|${esc(a.attachmentId)}|${esc(a.mimeType)}" data-name="${esc(a.filename)}">📎 ${esc(a.filename)}</a>`).join("")}` : ""}
+    </div>`;
+
+  async function loadAttachment(spec) {
+    const [mid, aid, type] = spec.split("|");
+    const res = await api.gmail({ action: "attachment", message_id: mid, attachment_id: aid });
+    const bin = atob(res.data); const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type }));
+  }
+  function hydrateAttachments(root) {
+    root.querySelectorAll("[data-att]:not([data-loaded])").forEach(async (a) => {
+      a.dataset.loaded = "1";
+      try { const u = await loadAttachment(a.dataset.att); a.href = u; a.innerHTML = `<img src="${u}" alt="Attached photo">`; }
+      catch { a.innerHTML = "⚠️"; }
+    });
+  }
+
+  async function loadThread(inquiryId) {
+    const box = $("email-thread"); if (!box) return;
+    let res;
+    try { res = await api.gmail({ action: "thread", inquiry_id: inquiryId }); }
+    catch (e) {
+      if (route() !== inquiryId) return;
+      box.innerHTML = `<div class="mail-note">Couldn't load emails: ${esc(e.message)}</div>`; return;
+    }
+    if (route() !== inquiryId || !$("email-thread")) return;
+    if (!res.connected) {
+      box.innerHTML = `<div class="mail-note">Connect Gmail to see and reply to emails here: <a href="#/site/email">Edit Website → General → Email</a>.</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <div class="thread" id="thread-list">${res.messages.length ? res.messages.map(mailBubble).join("") : `<div class="mail-note">No emails with this customer yet.</div>`}</div>
+      <div class="reply-box">
+        <textarea id="reply-text" placeholder="Write a reply…"></textarea>
+        <div class="row-end"><span class="from">From ${esc(res.account)}</span><button class="btn" id="reply-send" type="button">Send</button></div>
+      </div>`;
+    hydrateAttachments(box);
+    const r = rows.find((x) => String(x.id) === String(inquiryId)); if (r) { r.email_unread = false; }
+  }
+
+  $("view").addEventListener("click", async (e) => {
+    const file = e.target.closest("[data-file]");
+    if (file) {
+      e.preventDefault();
+      try { const u = await loadAttachment(file.dataset.file); const a = document.createElement("a"); a.href = u; a.download = file.dataset.name; a.click(); }
+      catch { toast("Couldn't open the attachment"); }
+      return;
+    }
+    if (!e.target.closest("#reply-send")) return;
+    const id = route(); const ta = $("reply-text"); const btn = $("reply-send");
+    const text = ta.value.trim(); if (!text) { toast("Write a message first"); return; }
+    btn.disabled = true; btn.innerHTML = `<span class="spin" style="border-color:rgba(255,255,255,.35);border-top-color:#fff;width:14px;height:14px;vertical-align:-2px;margin-right:6px"></span>Sending`;
+    try {
+      const res = await api.gmail({ action: "send", inquiry_id: id, text });
+      const list = $("thread-list");
+      if (list) { list.querySelector(".mail-note")?.remove(); list.insertAdjacentHTML("beforeend", mailBubble(res.message)); }
+      ta.value = ""; toast("Sent");
+    } catch (err) { toast(err.message || "Couldn't send. Try again."); }
+    finally { btn.disabled = false; btn.textContent = "Send"; }
+  });
+
   // ---------- swipe to archive ----------
   const SW_ICON = {
     archive: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg>',
@@ -796,6 +927,8 @@
             ? `<a data-photo="${esc(u.slice(8))}" target="_blank" rel="noopener"><img alt="Customer photo" loading="lazy"></a>`
             : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div></div>` : ""}
 
+        ${r.email ? `<div class="section-title">Emails</div><div id="email-thread" data-inquiry="${esc(r.id)}"><div class="mail-loading"><span class="spin"></span>Loading emails…</div></div>` : ""}
+
         <div class="section-title">Details</div>
         <div class="section">
           <label class="field"><span>Price</span><input class="input" data-field="price" inputmode="decimal" placeholder="$0" value="${esc(r.price ?? "")}"></label>
@@ -808,6 +941,8 @@
       </div>`;
     window.scrollTo(0, 0);
     hydratePhotos();
+    if (r.email) loadThread(r.id);
+    if (r.email_unread) { r.email_unread = false; }
   }
 
   // Photos uploaded through the website live in private storage: fetch short-lived links.
@@ -952,6 +1087,7 @@
   (async () => {
     if (DEMO) $("demo-banner").classList.remove("hidden");
     api.onChange(() => load(true));
+    if (QS.get("gmail") === "connected") { history.replaceState(null, "", "/admin/" + location.hash); setTimeout(() => toast("Gmail connected"), 600); }
     if (TOKEN_HASH) { showLogin(true); return; }
     const session = await api.session();
     if (LINK_ERROR && !session) {
