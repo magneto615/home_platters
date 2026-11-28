@@ -1,4 +1,4 @@
-// Receives the website contact form directly (in addition to Basin) and
+// Receives the website contact form and
 // stores it in `inquiries`, with photos in the private `inquiry-photos` bucket.
 //
 // Deploy with JWT verification off (public form):

@@ -1583,7 +1583,7 @@
     </footer>
 
     <script>
-        // Contact form: save a copy to the Orders app, then submit to Basin as usual
+        // Contact form: everything goes to the Orders app (no outside form service)
         const contactForm = document.querySelector('form[name="contact"]');
         const INQUIRY_ENDPOINT = 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/submit-inquiry';
         const pageLoadedAt = Date.now();
