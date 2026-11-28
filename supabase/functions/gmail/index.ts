@@ -366,7 +366,7 @@ Deno.serve(async (req) => {
         const { data: inq } = await admin.from("inquiries").select("id,email").eq("id", body.inquiry_id).maybeSingle();
         if (!inq?.email) return json({ connected: true, account: auth.email, messages: [] });
         const messages = await conversation(token, auth.email, inq.email.toLowerCase());
-        await admin.from("inquiries").update({ email_unread: false }).eq("id", inq.id);
+        await admin.from("inquiries").update({ email_unread: false }).eq("id", inq.id).eq("email_unread", true);
         return json({ connected: true, account: auth.email, messages });
       }
 

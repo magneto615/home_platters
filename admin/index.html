@@ -537,9 +537,12 @@
   async function load(quiet) {
     try {
       rows = await api.list();
-      // don't redraw an order while a field in it is being edited
+      // Background refreshes never redraw an open order (that would jump to the top and
+      // reload its emails); the list and badge still update. Only draw an order here if
+      // it couldn't be shown yet (e.g. opened from a notification before orders loaded).
       if (swipeBusy()) pendingRender = true;
-      else if (!(route() && document.activeElement?.matches?.("input, textarea, select"))) render();
+      else if (route()) { if (detailShownFor !== route()) render(); }
+      else render();
       updateBadge();
     } catch (e) {
       if (!quiet) toast("Couldn't load orders");
@@ -579,6 +582,7 @@
       return;
     }
     const id = route();
+    if (!id) detailShownFor = null;
     $("back").classList.toggle("hidden", !id);
     $("list-controls").classList.toggle("hidden", !!id);
     $("add").classList.toggle("hidden", !!id);
@@ -880,9 +884,15 @@
     map: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
   };
 
+  let detailShownFor = null;   // which order is currently drawn on screen
   function renderDetail(id) {
     const r = rows.find((x) => x.id === id);
-    if (!r) { $("view").innerHTML = `<div class="empty"><h2>Not found</h2></div>`; return; }
+    if (!r) { detailShownFor = null; $("view").innerHTML = `<div class="empty"><h2>${rows.length ? "Not found" : "Loading…"}</h2></div>`; return; }
+    const sameOrder = detailShownFor === id;
+    const keepY = sameOrder ? window.scrollY : 0;
+    const oldThread = sameOrder && $("thread-list") ? $("email-thread").innerHTML : null;
+    const oldReply = sameOrder && $("reply-text") ? $("reply-text").value : "";
+    detailShownFor = id;
     if (!r.is_read) { r.is_read = true; api.update(r.id, { is_read: true }).catch(() => {}); updateBadge(); }
 
     const subject = encodeURIComponent("Your Home Painted Platter");
@@ -939,9 +949,13 @@
 
         <button class="link-btn" data-archive>${r.status === "archived" ? "Restore to New" : "Archive"}</button>
       </div>`;
-    window.scrollTo(0, 0);
+    window.scrollTo(0, keepY);
     hydratePhotos();
-    if (r.email) loadThread(r.id);
+    if (r.email && oldThread) {
+      $("email-thread").innerHTML = oldThread;
+      if ($("reply-text")) $("reply-text").value = oldReply;
+      window.scrollTo(0, keepY);
+    } else if (r.email) loadThread(r.id);
     if (r.email_unread) { r.email_unread = false; }
   }
 
