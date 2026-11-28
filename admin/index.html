@@ -101,7 +101,9 @@
   .att-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .att-file { display: inline-flex; align-items: center; gap: 6px; margin: 6px 6px 0 0; padding: 6px 10px; border-radius: 10px; background: var(--cream); border: 1px solid var(--line); font-size: 12px; color: var(--ink); text-decoration: none; cursor: pointer; }
   .reply-box { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 6px 0 14px; }
-  .reply-box textarea { width: 100%; min-height: 90px; border: 0; outline: none; resize: vertical; font-size: 16px; background: none; }
+  .reply-box textarea { width: 100%; min-height: 90px; border: 0; outline: none; resize: none; font-size: 16px; background: none; }
+  /* writing boxes grow with their text instead of scrolling inside */
+  textarea.autogrow { overflow: hidden; resize: none; }
   .reply-box .row-end { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
   .reply-box .from { font-size: 11px; color: var(--muted); }
   .reply-box .btn { width: auto; padding: 10px 18px; }
@@ -674,6 +676,20 @@
     renderList(); window.scrollTo(0, 0);
   });
   $("search").addEventListener("input", (e) => { query = e.target.value; renderList(); });
+  // ---------- writing boxes grow to fit their text ----------
+  function growTextarea(ta) {
+    if (!ta || ta.tagName !== "TEXTAREA") return;
+    ta.classList.add("autogrow");
+    const min = parseFloat(getComputedStyle(ta).minHeight) || 0;
+    ta.style.height = "auto";
+    ta.style.height = Math.max(min, ta.scrollHeight + 2) + "px";
+  }
+  const growAll = (root = document) => root.querySelectorAll("textarea").forEach(growTextarea);
+  document.addEventListener("input", (e) => growTextarea(e.target));
+  // grow boxes that appear with text already in them (drafts, saved notes, settings)
+  new MutationObserver(() => requestAnimationFrame(() => growAll($("view")))).observe($("view"), { childList: true, subtree: true });
+  window.addEventListener("resize", () => growAll($("view")));
+
   // ---------- email conversation (Gmail) ----------
   const fmtMailDate = (iso) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const mailBubble = (m) => `
