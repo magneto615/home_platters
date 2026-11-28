@@ -22,7 +22,8 @@ create extension if not exists pg_net;
 create or replace function public.notify_new_inquiry() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.status = 'new' and not new.is_read then
+  -- imported historical inquiries (raw.imported = true) never notify
+  if new.status = 'new' and not new.is_read and coalesce(new.raw->>'imported', '') <> 'true' then
     perform net.http_post(
       url     := 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/send-push',
       body    := jsonb_build_object('id', new.id, 'name', new.name, 'platter', new.platter, 'message', left(new.message, 200)),
