@@ -36,6 +36,18 @@ const PLATTERS: Record<string, string> = {
 
 type Dict = Record<string, any>;
 
+// Website form services email notifications about EVERY customer and also copy the test
+// account, so for those only the "Reply-To" (who submitted the form) decides.
+const FORM_SENDERS = /@(?:[\w-]+\.)*usebasin\.com\b|formresponses@netlify\.com/i;
+function isTestAccountEmail(m: Record<string, any>) {
+  // exact address match (not lookalikes that merely contain the address)
+  const exact = new RegExp(`(^|[\\s<,;"'])${TEST_EMAIL.replace(/[.]/g, "\\.")}($|[\\s>,;"'])`, "i");
+  const h = (name: string) =>
+    (m.payload?.headers ?? []).find((x: Record<string, string>) => x.name.toLowerCase() === name.toLowerCase())?.value ?? "";
+  if (FORM_SENDERS.test(h("From"))) return exact.test(h("Reply-To"));   // only the test account's own form submissions
+  return ["From", "To", "Cc"].some((n) => exact.test(h(n)));
+}
+
 // ---------- Google auth ----------
 async function getAuth(): Promise<Dict | null> {
   const { data } = await admin.from("gmail_auth").select("*").eq("id", 1).maybeSingle();
@@ -150,7 +162,11 @@ async function conversation(token: string, me: string, email: string, mentions =
   const list = await gmail(token, `messages?q=${q}&maxResults=40&includeSpamTrash=false`);
   const ids: string[] = (list.messages ?? []).map((x: Dict) => x.id);
   const msgs = await Promise.all(ids.map((id) => gmail(token, `messages/${id}?format=full`)));
-  return msgs.map((m) => parseMessage(m, me)).sort((a, b) => a.date.localeCompare(b.date));
+  return msgs.map((m) => parseMessage(m, me))
+    // website-form notifications (Basin) repeat the order details and are mostly layout, so
+    // they're left out of conversations (the "mentions" search used for imports keeps them)
+    .filter((m) => mentions || !FORM_SENDERS.test(m.from.email))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 // ---------- sending ----------
@@ -412,11 +428,8 @@ Deno.serve(async (req) => {
         } while (pageToken && ids.length < 1000);
         let trashed = 0, skipped = 0;
         for (const id of ids) {
-          const m = await gmail(token, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc`);
-          // exact address match (not lookalikes that merely contain the address)
-          const exact = new RegExp(`(^|[\\s<,;"'])${TEST_EMAIL.replace(/[.]/g, "\\.")}($|[\\s>,;"'])`, "i");
-          const involved = ["From", "To", "Cc"].some((h) => exact.test(header(m, h)));
-          if (!involved) { skipped++; continue; }   // double-check before touching anything
+          const m = await gmail(token, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Reply-To`);
+          if (!isTestAccountEmail(m)) { skipped++; continue; }   // double-check before touching anything
           try { await gmail(token, `messages/${id}/trash`, { method: "POST" }); trashed++; }
           catch (e) {
             if ((e as { status?: number }).status === 403) return json({ error: "Gmail needs permission to delete. Tap Reconnect on the Email page, then try again.", trashed }, 403);
