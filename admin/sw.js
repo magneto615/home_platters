@@ -1,6 +1,6 @@
 // Network-first: always try for the latest version, fall back to the
 // cached app shell when offline. Data requests are never cached.
-const CACHE = "hpp-admin-v9";
+const CACHE = "hpp-admin-v10";
 const SHELL = ["/admin/", "/admin/config.js", "/admin/site-admin.js", "/admin/push.js", "/admin/vendor/supabase-2.45.4/supabase.js",
   "/admin/manifest.webmanifest", "/images/apple-touch-icon.png?v=2"];
 
@@ -17,8 +17,10 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  // cache: "no-cache" = always ask the server if there's a newer version
+  // (GitHub Pages otherwise lets browsers reuse files for 10 minutes)
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: "no-cache" })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();

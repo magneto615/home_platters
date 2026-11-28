@@ -721,7 +721,23 @@
 
   window.HPP_ADMIN = { api, esc, toast, money, $, rerender: render };
 
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/" }).catch(() => {});
+  if ("serviceWorker" in navigator) {
+    // When a new version of the app installs, reload once so it shows right away.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloading) return;
+      // don't interrupt someone typing
+      if (document.activeElement?.matches?.("input, textarea, select")) return;
+      reloading = true; location.reload();
+    });
+    navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/", updateViaCache: "none" })
+      .then((reg) => {
+        reg.update().catch(() => {});
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+      })
+      .catch(() => {});
+  }
 })();
 </script>
 <script src="/admin/site-admin.js"></script>
