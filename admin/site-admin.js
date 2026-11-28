@@ -224,6 +224,7 @@
     const status = (r) => [
       r.sold_out ? '<span class="so">Sold out</span>' : "",
       r.visible === false ? '<span class="hid">Hidden</span>' : "",
+      r.visible !== false && r.show_card === false ? '<span class="hid">No card · order form only</span>' : "",
     ].filter(Boolean).join(" · ");
     const row = (kind, r, i, list, sub) => `
       <div class="srow">
@@ -329,7 +330,8 @@
         </div>
         <div class="section">
           ${toggle("Sold out", "Still shown on the website, but customers can't pick it in the order form", "sold_out", r.sold_out)}
-          ${toggle("Show on website", "", "visible", r.visible !== false, "green")}
+          ${toggle("Show pricing card", "If off, there's no card in the Pricing section, but customers can still pick it in the order form", "show_card", r.show_card !== false, "green")}
+          ${toggle("Show on website", "If off, it's hidden everywhere: no card and not in the order form", "visible", r.visible !== false, "green")}
         </div>`;
     } else if (kind === "addon") {
       body = `
@@ -384,7 +386,7 @@
           name: f.name.trim(), price: parsePrice(f.price), price_suffix: checked("price_plus") ? "+" : "",
           tagline: f.tagline.trim() || null, description: f.description.trim() || null,
           options: [],   // the order form uses the product name
-          shipping_size: f.shipping_size, sold_out: checked("sold_out"), visible: checked("visible"),
+          shipping_size: f.shipping_size, sold_out: checked("sold_out"), visible: checked("visible"), show_card: checked("show_card"),
         };
       } else if (kind === "addon") {
         if (!f.name.trim()) throw new Error("Please enter a name");

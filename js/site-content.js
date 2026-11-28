@@ -40,10 +40,12 @@
 
   function renderProducts(products) {
     var grid = $("pricingGrid");
+    var cards = products.filter(function (p) { return p.show_card !== false; });
     if (grid && products.length) {
+      grid.style.display = cards.length ? "" : "none";
       grid.classList.add("cards");          // up to 3 per row, last row centered
       grid.style.gridTemplateColumns = "";
-      grid.innerHTML = products.map(function (p) {
+      grid.innerHTML = cards.map(function (p) {
         return '<div class="pricing-details' + (p.sold_out ? " is-sold-out" : "") + '" style="' + CARD + '">' +
           (p.sold_out ? '<div class="sold-out-badge">Sold out</div>' : "") +
           '<h3 style="' + H3 + '">' + esc(p.name) + "</h3>" +
@@ -145,7 +147,7 @@
 
   var visible = "visible=eq.true&order=sort.asc,name.asc";
   Promise.allSettled([
-    get("site_products?select=name,price,price_suffix,tagline,description,options,shipping_size,sold_out&" + visible),
+    get("site_products?select=name,price,price_suffix,tagline,description,options,shipping_size,sold_out,show_card&" + visible),
     get("site_addons?select=name,price,sold_out&" + visible),
     get("site_gallery?select=image_url,title,caption,alt&visible=eq.true&order=sort.asc"),
     get("site_settings?select=banner_text,lead_time,hero_image_url&id=eq.1"),

@@ -105,3 +105,6 @@ select * from (values
 insert into public.site_settings (id, lead_time, hero_image_url)
 values (1, '2-3 weeks', '/images/group-plates.jpg')
 on conflict (id) do nothing;
+
+-- Per-product: show a pricing card (if false, still offered in the order form)
+alter table public.site_products add column if not exists show_card boolean not null default true;
