@@ -41,7 +41,8 @@
   function renderProducts(products) {
     var grid = $("pricingGrid");
     if (grid && products.length) {
-      grid.style.gridTemplateColumns = "repeat(" + Math.min(products.length, 3) + ", 1fr)";
+      grid.classList.add("cards");          // up to 3 per row, last row centered
+      grid.style.gridTemplateColumns = "";
       grid.innerHTML = products.map(function (p) {
         return '<div class="pricing-details' + (p.sold_out ? " is-sold-out" : "") + '" style="' + CARD + '">' +
           (p.sold_out ? '<div class="sold-out-badge">Sold out</div>' : "") +

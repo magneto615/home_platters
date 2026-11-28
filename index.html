@@ -505,6 +505,22 @@
             margin-bottom: 0.75rem;
         }
 
+        .pricing-grid.cards {
+            display: flex !important;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .pricing-grid.cards > .pricing-details {
+            flex: 0 1 calc((100% - 4rem) / 3);
+        }
+
+        @media (max-width: 968px) {
+            .pricing-grid.cards > .pricing-details {
+                flex-basis: 100%;
+            }
+        }
+
         .is-sold-out .price-range,
         .is-sold-out h3 {
             opacity: 0.45;
@@ -1366,24 +1382,31 @@
                 <div class="divider"></div>
             </div>
             
-            <div class="pricing-grid" id="pricingGrid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 3rem 0;">
+            <div class="pricing-grid cards" id="pricingGrid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 3rem 0;">
                 <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
                     <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">9" Plate</h3>
                     <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$105</div>
                     <p style="color: var(--charcoal); margin-bottom: 1.5rem;">Charming compact size for smaller spaces</p>
                 </div>
-
                 <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
                     <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">11" Plate</h3>
                     <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$130</div>
                     <p style="color: var(--charcoal); margin-bottom: 1.5rem;">Perfect for smaller homes or as part of a collection</p>
                 </div>
-                
                 <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
-                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">Large Platter</h3>
+                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">15" x 11" Oval</h3>
                     <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$150</div>
-                    <p style="color: var(--accent-gold); font-size: 0.85rem; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 0.75rem;">Oval · Rectangle · Wavy</p>
                     <p style="color: var(--charcoal); margin-bottom: 1.5rem;">Showcases intricate architectural details beautifully</p>
+                </div>
+                <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
+                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">15" x 11" Rectangle</h3>
+                    <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$150</div>
+                    <p style="color: var(--charcoal); margin-bottom: 1.5rem;">Room for the whole home, the landscaping and your family name</p>
+                </div>
+                <div class="pricing-details" style="background: white; padding: 2rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2);">
+                    <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 2rem; margin-bottom: 1rem; color: var(--soft-black);">14" x 11" Wavy</h3>
+                    <div class="price-range" style="font-size: 2.5rem; margin: 1rem 0;">$150</div>
+                    <p style="color: var(--charcoal); margin-bottom: 1.5rem;">A softly scalloped edge for a classic, heirloom look</p>
                 </div>
             </div>
             
@@ -1411,7 +1434,9 @@
                         <select id="platterSize" style="width: 100%; padding: 1rem; border: 1px solid var(--beige); background: var(--cream); color: var(--soft-black); font-family: 'Montserrat', sans-serif; font-size: 1rem;">
                             <option value="8">9" Plate</option>
                             <option value="11">11" Plate</option>
-                            <option value="15">Large Platter (14"–15")</option>
+                            <option value="15">15" x 11" Oval</option>
+                            <option value="15">15" x 11" Rectangle</option>
+                            <option value="15">14" x 11" Wavy</option>
                         </select>
                     </div>
                     
@@ -1459,11 +1484,11 @@
                         <label for="platterOption">Platter Option</label>
                         <select id="platterOption" name="platterOption" required style="width: 100%; padding: 1rem; border: 1px solid var(--beige); background: var(--cream); color: var(--soft-black); font-family: 'Montserrat', sans-serif; font-size: 1rem;">
                             <option value="" disabled selected>Select a platter size</option>
-                            <option value="9in-round">9" Round</option>
-                            <option value="11in-round">11" Round</option>
-                            <option value="14x11-wavy">14" x 11" Wavy</option>
-                            <option value="15x11-rectangle">15" x 11" Rectangle</option>
-                            <option value="15x11-oval">15" x 11" Oval</option>
+                            <option value='9" Plate'>9" Plate</option>
+                            <option value='11" Plate'>11" Plate</option>
+                            <option value='15" x 11" Oval'>15" x 11" Oval</option>
+                            <option value='15" x 11" Rectangle'>15" x 11" Rectangle</option>
+                            <option value='14" x 11" Wavy'>14" x 11" Wavy</option>
                         </select>
                     </div>
                     <div class="form-group">

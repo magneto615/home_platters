@@ -319,17 +319,16 @@
     if (kind === "product") {
       body = `
         <div class="section">
-          ${field("Name", "name", r.name, { placeholder: 'e.g. 9" Plate' })}
+          ${field("Name", "name", r.name, { placeholder: 'e.g. 15" x 11" Oval', hint: "also what customers pick in the order form" })}
           ${field("Price", "price", r.price, { placeholder: "$0", inputmode: "decimal" })}
           ${toggle('Show "+" after the price', "For prices that can go up, like $150+", "price_plus", r.price_suffix === "+", "green")}
           ${field("Short line (gold text)", "tagline", r.tagline, { placeholder: "e.g. Oval · Rectangle · Wavy", hint: "optional" })}
           ${field("Description", "description", r.description, { textarea: true })}
-          ${field("Choices in the order form", "options", (r.options || []).join("\n"), { textarea: true, hint: "one per line", placeholder: '15" x 11" Oval\n15" x 11" Rectangle' })}
           <label class="field"><span>Shipping box (for the shipping estimator)</span>
             <select class="input" name="shipping_size">${SHIP.map(([v, l]) => `<option value="${v}" ${String(r.shipping_size || "15") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
         </div>
         <div class="section">
-          ${toggle("Sold out", "Still shown, but can't be picked in the order form", "sold_out", r.sold_out)}
+          ${toggle("Sold out", "Still shown on the website, but customers can't pick it in the order form", "sold_out", r.sold_out)}
           ${toggle("Show on website", "", "visible", r.visible !== false, "green")}
         </div>`;
     } else if (kind === "addon") {
@@ -384,7 +383,7 @@
         row = {
           name: f.name.trim(), price: parsePrice(f.price), price_suffix: checked("price_plus") ? "+" : "",
           tagline: f.tagline.trim() || null, description: f.description.trim() || null,
-          options: f.options.split("\n").map((s) => s.trim()).filter(Boolean),
+          options: [],   // the order form uses the product name
           shipping_size: f.shipping_size, sold_out: checked("sold_out"), visible: checked("visible"),
         };
       } else if (kind === "addon") {
