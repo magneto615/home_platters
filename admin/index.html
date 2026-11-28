@@ -884,7 +884,8 @@
         <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="cd-title">
           <h3 id="cd-title">Delete this order?</h3>
           <p><b>${esc(r.name || r.email || "This order")}</b>${r.platter ? " · " + esc(platterLabel(r.platter)) : ""}<br>
-          The order, its notes and any photos the customer uploaded will be permanently deleted. This can't be undone. Emails with this customer stay in Gmail.</p>
+          The order, its notes and any photos the customer uploaded will be permanently deleted. This can't be undone.
+          ${isTestOrder(r) ? `<b>Test account:</b> all emails to and from ${esc(TEST_EMAIL)} will also be moved to Gmail Trash.` : "Emails with this customer stay in Gmail."}</p>
           <button class="btn btn-danger" data-yes>Delete</button>
           <button class="btn btn-cancel" data-no>Cancel</button>
         </div>`;
@@ -906,10 +907,17 @@
     row.style.height = "0px"; row.style.marginTop = "0px"; row.style.marginBottom = "0px"; row.style.opacity = "0";
     await new Promise((res) => setTimeout(res, 270));
   }
+  // Testing only: deleting an order from this exact address also moves its emails to Gmail Trash.
+  const TEST_EMAIL = "chris.diamantes@gmail.com";
+  const isTestOrder = (r) => (r.email || "").trim().toLowerCase() === TEST_EMAIL;
   async function deleteOrder(r) {
     const paths = (Array.isArray(r.photos) ? r.photos : []).filter((p) => typeof p === "string" && p.startsWith("storage:")).map((p) => p.slice(8));
     if (paths.length) await api.deletePhotos(paths).catch(() => {});
     await api.remove(r.id);
+    if (isTestOrder(r)) {
+      try { const res = await api.gmail({ action: "trash_test_emails", email: TEST_EMAIL }); setTimeout(() => toast(`Test order: ${res.trashed} email${res.trashed === 1 ? "" : "s"} moved to Gmail Trash`), 1200); }
+      catch (err) { setTimeout(() => toast(err.message || "Order deleted, but its emails couldn't be removed"), 1200); }
+    }
   }
 
   async function swipeAction(row, action) {

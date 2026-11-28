@@ -24,7 +24,10 @@ const SCOPES = [
   "openid", "email",
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.send",
+  "https://www.googleapis.com/auth/gmail.modify",   // only used to move the test address's emails to Trash
 ].join(" ");
+// The ONLY address whose emails may be moved to Trash (testing). Enforced here, on the server.
+const TEST_EMAIL = "chris.diamantes@gmail.com";
 const ORIGINS = ["https://www.homepaintedplatters.com", "https://homepaintedplatters.com"];
 const PLATTERS: Record<string, string> = {
   "9in-round": '9" Round', "11in-round": '11" Round', "14x11-wavy": '14" x 11" Wavy',
@@ -392,6 +395,35 @@ Deno.serve(async (req) => {
       case "attachment": {
         const a = await gmail(token, `messages/${encodeURIComponent(body.message_id)}/attachments/${encodeURIComponent(body.attachment_id)}`);
         return json({ data: String(a.data).replace(/-/g, "+").replace(/_/g, "/") });
+      }
+
+      // Testing only: when an order from TEST_EMAIL is deleted, move every email
+      // sent from/to that exact address to Gmail's Trash. Refuses any other address.
+      case "trash_test_emails": {
+        const email = String(body.email ?? "").trim().toLowerCase();
+        if (email !== TEST_EMAIL) return json({ error: "Deleting emails is only allowed for the test address." }, 403);
+        const q = encodeURIComponent(`from:${TEST_EMAIL} OR to:${TEST_EMAIL} OR cc:${TEST_EMAIL}`);
+        const ids: string[] = [];
+        let pageToken = "";
+        do {
+          const l = await gmail(token, `messages?q=${q}&maxResults=100${pageToken ? `&pageToken=${pageToken}` : ""}`);
+          for (const m of l.messages ?? []) ids.push(m.id);
+          pageToken = l.nextPageToken ?? "";
+        } while (pageToken && ids.length < 1000);
+        let trashed = 0, skipped = 0;
+        for (const id of ids) {
+          const m = await gmail(token, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc`);
+          // exact address match (not lookalikes that merely contain the address)
+          const exact = new RegExp(`(^|[\\s<,;"'])${TEST_EMAIL.replace(/[.]/g, "\\.")}($|[\\s>,;"'])`, "i");
+          const involved = ["From", "To", "Cc"].some((h) => exact.test(header(m, h)));
+          if (!involved) { skipped++; continue; }   // double-check before touching anything
+          try { await gmail(token, `messages/${id}/trash`, { method: "POST" }); trashed++; }
+          catch (e) {
+            if ((e as { status?: number }).status === 403) return json({ error: "Gmail needs permission to delete. Tap Reconnect on the Email page, then try again.", trashed }, 403);
+            throw e;
+          }
+        }
+        return json({ ok: true, trashed, skipped });
       }
 
       case "test_autoreply": {
