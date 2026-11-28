@@ -212,6 +212,10 @@
           <div class="srow-name">Announcement, lead time &amp; main photo</div>
           <div class="srow-sub">${s.banner_text ? "Banner: " + esc(s.banner_text) : "No banner"} · ${esc(s.lead_time || "")}</div>
         </div></div>
+        <div class="srow"><div class="srow-main" data-team>
+          <div class="srow-name">Team</div>
+          <div class="srow-sub">Who can sign in to this app · invite or remove people</div>
+        </div></div>
         <div class="srow" id="push-setting"></div>
       </div>`;
     if (window.HPP_PUSH) window.HPP_PUSH.fillRow($("push-setting"));
@@ -358,6 +362,45 @@
     } catch (e) { console.error(e); toast("Couldn't delete. Try again."); }
   }
 
+  // ---------- team ----------
+  const shortDate = (iso) => iso ? new Date(iso).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "";
+  async function renderTeam() {
+    view().innerHTML = `<div class="empty"><div>Loading…</div></div>`;
+    let res;
+    try { res = await api.manageUsers({ action: "list" }); }
+    catch (e) { view().innerHTML = `<div class="empty"><h2>Couldn't load</h2><div>${esc(e.message)}</div></div>`; return; }
+    if (location.hash !== "#/site/team") return;
+    view().innerHTML = `
+      <div class="detail">
+        <h2>Team</h2>
+        <p class="site-note">Everyone here can see all orders and edit the website.</p>
+        <div class="section">
+          ${res.users.map((u) => `
+            <div class="srow">
+              <div class="srow-main" style="cursor:default">
+                <div class="srow-name">${esc(u.email)}${u.id === res.me ? " (you)" : ""}</div>
+                <div class="srow-sub">${u.pending ? "Invited " + esc(shortDate(u.invited_at)) + " · hasn't signed in yet" : "Last signed in " + esc(shortDate(u.last_sign_in_at))}</div>
+              </div>
+              ${u.pending ? `<button class="btn-lite" style="width:auto;padding:8px 10px" data-resend="${esc(u.email)}">Resend</button>` : ""}
+              ${u.id !== res.me ? `<button class="mini" data-remove-user="${esc(u.id)}" data-email="${esc(u.email)}" aria-label="Remove ${esc(u.email)}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : ""}
+            </div>`).join("")}
+        </div>
+        <div class="section-title">Invite someone</div>
+        <form id="invite-form" autocomplete="off">
+          <div class="section"><label class="field"><span>Email address</span><input class="input" name="email" type="email" required placeholder="name@example.com"></label></div>
+          <button class="btn" type="submit">Send invite</button>
+        </form>
+        <p class="site-note">They'll get an email from Supabase Auth to choose a password (check spam). The link expires after 24 hours.</p>
+      </div>`;
+    window.scrollTo(0, 0);
+  }
+
+  async function invite(email, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "Sending…"; }
+    try { await api.manageUsers({ action: "invite", email }); toast("Invite sent to " + email); renderTeam(); }
+    catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = btn.dataset.resend ? "Resend" : "Send invite"; } }
+  }
+
   // ---------- routing ----------
   async function render(hash) {
     if (!data) view().innerHTML = `<div class="empty"><div>Loading…</div></div>`;
@@ -370,6 +413,7 @@
     const m = hash.match(/^#\/site\/(product|addon|gallery)\/(.+)$/);
     if (m) renderForm(m[1], decodeURIComponent(m[2]));
     else if (hash === "#/site/settings") renderForm("settings", "1");
+    else if (hash === "#/site/team") renderTeam();
     else renderOverview();
   }
 
@@ -378,6 +422,16 @@
   view().addEventListener("click", async (e) => {
     if (!inSite()) return;
     const t = e.target;
+    if (t.closest("[data-team]")) { location.hash = "#/site/team"; return; }
+    const rs = t.closest("[data-resend]");
+    if (rs) { invite(rs.dataset.resend, rs); return; }
+    const rm = t.closest("[data-remove-user]");
+    if (rm) {
+      if (!confirm(`Remove ${rm.dataset.email}? They won't be able to sign in anymore.`)) return;
+      try { await api.manageUsers({ action: "remove", id: rm.dataset.removeUser }); toast("Removed"); renderTeam(); }
+      catch (err) { toast(err.message); }
+      return;
+    }
     const edit = t.closest("[data-edit]");
     if (edit) { location.hash = edit.dataset.edit === "settings" ? "#/site/settings" : `#/site/${edit.dataset.edit}/${encodeURIComponent(edit.dataset.id)}`; return; }
     const add = t.closest("[data-new]");
@@ -402,7 +456,13 @@
     } catch (err) { console.error(err); so.checked = !so.checked; toast("Couldn't save. Try again."); }
   });
   view().addEventListener("submit", (e) => {
-    if (!inSite() || e.target.id !== "site-form") return;
+    if (!inSite()) return;
+    if (e.target.id === "invite-form") {
+      e.preventDefault();
+      invite(e.target.email.value.trim(), e.target.querySelector("button"));
+      return;
+    }
+    if (e.target.id !== "site-form") return;
     e.preventDefault(); submitForm(e.target);
   });
   $("refresh").addEventListener("click", () => { if (inSite()) { data = null; render(location.hash); } });

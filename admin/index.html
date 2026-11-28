@@ -304,6 +304,15 @@
         const m = (url || "").match(/\/storage\/v1\/object\/public\/site-images\/(.+)$/);
         if (m) await sb.storage.from("site-images").remove([decodeURIComponent(m[1])]);
       },
+      async manageUsers(body) {
+        const { data, error } = await sb.functions.invoke("manage-users", { body });
+        if (error) {
+          let msg = "Something went wrong. Try again.";
+          try { msg = (await error.context.json()).error || msg; } catch {}
+          throw new Error(msg);
+        }
+        return data;
+      },
       async savePush(sub) {
         const { error } = await sb.from("push_subscriptions").upsert(sub, { onConflict: "endpoint" });
         if (error) throw error;
@@ -384,6 +393,12 @@
       async uploadSiteImage(blob) { return URL.createObjectURL(blob); },
       async deleteSiteImage() {},
       async savePush() {}, async deletePush() {},
+      async manageUsers(body) {
+        if (body.action === "list") return { me: "u1", users: [
+          { id: "u1", email: "eleni@example.com", pending: false, last_sign_in_at: new Date().toISOString() },
+          { id: "u2", email: "chris@example.com", pending: true, invited_at: new Date().toISOString() } ] };
+        return { ok: true };
+      },
       async list() { return rows.map((r) => ({ ...r })); },
       async update(id, patch) { rows = rows.map((r) => r.id === id ? { ...r, ...patch } : r); return rows.find((r) => r.id === id); },
       async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
