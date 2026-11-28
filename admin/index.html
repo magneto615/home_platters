@@ -65,6 +65,18 @@
   .tabbar svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .tabbar button[aria-current="page"] { color: var(--ink); }
   .tabbar button[aria-current="page"] svg { stroke: var(--gold); }
+  /* website preview */
+  body.previewing main { padding: 0; max-width: none; }
+  .pv-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; max-width: 720px; margin: 0 auto; }
+  .seg { display: inline-flex; background: var(--beige); border-radius: 10px; padding: 3px; }
+  .seg button { border: 0; background: none; padding: 7px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; }
+  .seg button svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .seg button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .pv-open { font-size: 13px; color: var(--ink); text-decoration-color: var(--gold); white-space: nowrap; }
+  .pv-stage { position: relative; overflow: hidden; background: #E9E5DF; display: flex; justify-content: center; border-top: 1px solid var(--line); }
+  .pv-stage.desktop { justify-content: flex-start; }
+  .pv-stage iframe { border: 0; background: #fff; transform-origin: top left; flex: none; display: block; }
 
   /* list */
   .card { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; padding: 14px;
@@ -221,7 +233,7 @@
   <nav class="tabbar" aria-label="Sections">
     <button data-go="#/" id="nav-orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders</button>
     <button data-go="#/site" id="nav-site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>Edit Website</button>
-    <a href="/" target="_blank" rel="noopener" id="nav-view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>View Website</a>
+    <button data-go="#/view" id="nav-view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>View Website</button>
   </nav>
 </div>
 
@@ -476,8 +488,18 @@
   function render() {
     const h = location.hash;
     const inSite = h.startsWith("#/site");
-    $("nav-orders").toggleAttribute("aria-current", !inSite); if (!inSite) $("nav-orders").setAttribute("aria-current", "page");
-    $("nav-site").toggleAttribute("aria-current", inSite); if (inSite) $("nav-site").setAttribute("aria-current", "page");
+    const inView = h === "#/view";
+    const mark = (el, on) => { if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); };
+    mark($("nav-orders"), !inSite && !inView); mark($("nav-site"), inSite); mark($("nav-view"), inView);
+    document.body.classList.toggle("previewing", inView);
+    if (inView) {
+      $("back").classList.add("hidden");
+      $("list-controls").classList.add("hidden");
+      $("add").classList.add("hidden");
+      $("title").textContent = "Website";
+      renderPreview();
+      return;
+    }
     if (inSite) {
       $("back").classList.toggle("hidden", h === "#/site");
       $("list-controls").classList.add("hidden");
@@ -493,6 +515,49 @@
     $("title").textContent = id ? "" : "Orders";
     id ? renderDetail(id) : renderList();
   }
+
+  // ---------- website preview (Mobile | Desktop) ----------
+  let previewMode = "mobile";
+  try { previewMode = localStorage.getItem("hpp-preview") === "desktop" ? "desktop" : "mobile"; } catch {}
+  const PV_ICON = {
+    mobile: '<svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>',
+    desktop: '<svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>',
+  };
+  function renderPreview() {
+    $("view").innerHTML = `
+      <div class="pv-bar">
+        <div class="seg" role="tablist" aria-label="Preview size">
+          <button data-pv="mobile" role="tab" aria-selected="${previewMode === "mobile"}">${PV_ICON.mobile}Mobile</button>
+          <button data-pv="desktop" role="tab" aria-selected="${previewMode === "desktop"}">${PV_ICON.desktop}Desktop</button>
+        </div>
+        <a class="pv-open" href="/" target="_blank" rel="noopener">Open in Safari ↗</a>
+      </div>
+      <div class="pv-stage" id="pv-stage"><iframe id="pv-frame" title="Website preview" src="/?preview=${Date.now()}"></iframe></div>`;
+    layoutPreview();
+  }
+  function layoutPreview() {
+    const stage = $("pv-stage"), f = $("pv-frame");
+    if (!stage || !f) return;
+    const dock = document.querySelector(".tabbar").offsetHeight;
+    const h = Math.max(240, window.innerHeight - stage.getBoundingClientRect().top - dock);
+    stage.style.height = h + "px";
+    const w = stage.clientWidth;
+    stage.classList.toggle("desktop", previewMode === "desktop");
+    if (previewMode === "desktop") {
+      const DESKTOP_W = 1280, s = w / DESKTOP_W;          // shrink a laptop-width page to fit the screen
+      f.style.width = DESKTOP_W + "px"; f.style.height = Math.round(h / s) + "px"; f.style.transform = `scale(${s})`;
+    } else {
+      f.style.width = Math.min(w, 430) + "px"; f.style.height = h + "px"; f.style.transform = "none";
+    }
+  }
+  window.addEventListener("resize", layoutPreview);
+  $("view").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-pv]"); if (!b || location.hash !== "#/view") return;
+    previewMode = b.dataset.pv;
+    try { localStorage.setItem("hpp-preview", previewMode); } catch {}
+    document.querySelectorAll("[data-pv]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    layoutPreview();
+  });
 
   // ---------- list ----------
   function renderList() {
@@ -783,7 +848,10 @@
     location.hash = b.dataset.go === "#/" ? "" : b.dataset.go;
     if (b.dataset.go === "#/") render();
   });
-  $("refresh").addEventListener("click", () => load().then(() => toast("Up to date")));
+  $("refresh").addEventListener("click", () => {
+    if (location.hash === "#/view") { const f = $("pv-frame"); if (f) f.src = "/?preview=" + Date.now(); return; }
+    load().then(() => toast("Up to date"));
+  });
   $("menu").addEventListener("click", async () => {
     if (confirm("Sign out?")) { await api.signOut(); location.hash = ""; showLogin(); }
   });
