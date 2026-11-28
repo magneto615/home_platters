@@ -1,0 +1,63 @@
+// Branded HTML version of the automatic "inquiry received" email.
+// The wording comes from the app (Email & auto-reply); this only wraps it in the design.
+// Email-safe HTML: tables, inline styles, no web fonts or scripts.
+
+const SITE = "https://www.homepaintedplatters.com";
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// Plain message -> paragraphs (blank lines) and line breaks; the site address becomes a link.
+function messageToHtml(text) {
+  return String(text).replace(/\r\n/g, "\n").trim().split(/\n{2,}/).map((para) => {
+    const html = escapeHtml(para).split("\n").join("<br>")
+      .replace(/(?:https?:\/\/)?(?:www\.)?homepaintedplatters\.com\b/gi,
+        `<a href="${SITE}" style="color:#8C6A3E;text-decoration:underline;">homepaintedplatters.com</a>`);
+    return `<p style="margin:0 0 18px;">${html}</p>`;
+  }).join("");
+}
+
+export function autoReplyHtml(text, subject) {
+  return `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light">
+<title>${escapeHtml(subject || "Home Painted Platters")}</title>
+</head>
+<body style="margin:0;padding:0;background:#F8F6F3;">
+<div style="display:none;max-height:0;overflow:hidden;">Thank you for reaching out to Home Painted Platters.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F6F3;">
+  <tr><td align="center" style="padding:28px 14px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#FFFFFF;border:1px solid #E8E3DD;border-radius:6px;">
+      <tr><td align="center" style="padding:34px 28px 10px;">
+        <a href="${SITE}"><img src="${SITE}/images/email-logo.png" width="230" alt="Home Painted Platters" style="display:block;width:230px;max-width:70%;height:auto;border:0;"></a>
+      </td></tr>
+      <tr><td align="center" style="padding:6px 0 4px;">
+        <div style="width:60px;height:1px;background:#C9A56D;line-height:1px;font-size:1px;">&nbsp;</div>
+      </td></tr>
+      <tr><td style="padding:22px 36px 6px;font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.65;color:#3C3C3C;">
+        ${messageToHtml(text)}
+      </td></tr>
+      <tr><td align="center" style="padding:4px 36px 34px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td style="background:#2B2B2B;border-radius:2px;">
+            <a href="${SITE}/#gallery" style="display:inline-block;padding:13px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#F8F6F3;text-decoration:none;">See our work</a>
+          </td>
+        </tr></table>
+      </td></tr>
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+      <tr><td align="center" style="padding:18px 20px 6px;font-family:Georgia,'Times New Roman',serif;font-size:15px;font-style:italic;color:#8A8178;">
+        Hand-painted portraits of the homes you love
+      </td></tr>
+      <tr><td align="center" style="padding:4px 20px 0;font-family:Helvetica,Arial,sans-serif;font-size:12px;color:#8A8178;">
+        <a href="${SITE}" style="color:#8A8178;text-decoration:none;">homepaintedplatters.com</a>
+        &nbsp;·&nbsp;
+        <a href="https://instagram.com/homepaintedplatters" style="color:#8A8178;text-decoration:none;">@homepaintedplatters</a>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body></html>`;
+}
