@@ -47,7 +47,11 @@ function findPhotoUrls(v: unknown, out: Set<string>, key = "") {
   } else if (Array.isArray(v)) {
     v.forEach((x) => findPhotoUrls(x, out, key));
   } else if (v && typeof v === "object") {
-    for (const [k, x] of Object.entries(v as Dict)) findPhotoUrls(x, out, k);
+    // Basin attachments: { public_url, attachment_proxy_url } — keep one per file
+    const o = v as Dict;
+    const direct = o.public_url ?? o.attachment_proxy_url;
+    if (typeof direct === "string" && /^https:\/\//i.test(direct)) { out.add(direct); return; }
+    for (const [k, x] of Object.entries(o)) findPhotoUrls(x, out, k);
   }
 }
 
