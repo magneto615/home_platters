@@ -7,6 +7,15 @@
   const { api, esc, toast, money, $ } = A;
 
   const T = { product: "site_products", addon: "site_addons", gallery: "site_gallery" };
+  // must match DEFAULT_REVIEW_BODY in supabase/functions/gmail/index.ts
+  const REVIEW_DEFAULT = `Hi {first_name},
+
+I hope you're enjoying your {platter}! It was a joy to paint.
+
+If you have a minute, would you leave a short review? It helps other people find a handmade gift like yours, and it means a lot to a small business.
+
+Thank you so much,
+Eleni`;
   const SHIP = [["8", 'Small box (9")'], ["11", 'Medium box (11")'], ["15", 'Large box (14"–15")']];
   let data = null;          // { site_products, site_addons, site_gallery, settings }
   let pendingImage = null;  // { blob, previewUrl } chosen in an edit form, uploaded on Save
@@ -592,10 +601,19 @@
           ${field("Message", "auto_reply_body", s.auto_reply_body, { textarea: true })}
         </div>
         <p class="site-note">You can use <b>{first_name}</b>, <b>{name}</b> and <b>{platter}</b>; they're filled in for each customer. Customer replies land in that order's Emails.</p>
+
+        <div class="section-title">Review request email</div>
+        <div class="section">
+          ${field("Google review link", "review_link", s.review_link, { placeholder: "https://g.page/r/…/review", hint: "from your Google Business Profile" })}
+          ${field("Subject", "review_subject", s.review_subject || "How do you like your platter?")}
+          ${field("Message", "review_body", s.review_body || REVIEW_DEFAULT, { textarea: true })}
+        </div>
+        <p class="site-note">Sent from an order with one tap once it's marked <b>Delivered</b>, with a gold "Leave a review" button. Same {first_name} / {platter} fill-ins.</p>
         <div class="form-actions"><button class="btn" type="submit">Save</button></div>
         ${st.connected ? `<button type="button" class="link-btn" data-autoreply-test>Send me a test (to ${esc(st.email)})</button>` : ""}
       </form>`;
     const ta = view().querySelector('[name="auto_reply_body"]'); if (ta) ta.style.minHeight = "220px";
+    const rb = view().querySelector('[name="review_body"]'); if (rb) rb.style.minHeight = "200px";
     window.scrollTo(0, 0);
   }
 
@@ -705,6 +723,8 @@
       const f = e.target, btn = f.querySelector('button[type="submit"]');
       const on = !!f.querySelector('[name="auto_reply_enabled"]')?.checked;
       if (!f.auto_reply_subject.value.trim() || !f.auto_reply_body.value.trim()) { toast("Subject and message can't be empty"); return; }
+      const rl = f.review_link.value.trim();
+      if (rl && !/^https:\/\/\S+$/.test(rl)) { toast("The review link should start with https://"); return; }
       btn.disabled = true;
       try {
         const alerts = f.alert_emails.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
@@ -712,7 +732,9 @@
         if (bad) { toast(`"${bad}" doesn't look like an email address`); btn.disabled = false; return; }
         await save("site_settings", { id: 1, auto_reply_enabled: on, email_from_name: f.email_from_name.value.trim() || "Home Painted Platters",
           alert_enabled: !!f.querySelector('[name="alert_enabled"]')?.checked, alert_emails: alerts.join(", ") || "order@homepaintedplatters.com",
-          auto_reply_subject: f.auto_reply_subject.value.trim(), auto_reply_body: f.auto_reply_body.value.replace(/\s+$/, "") }, on ? "Saved. Auto-reply is on" : "Saved");
+          auto_reply_subject: f.auto_reply_subject.value.trim(), auto_reply_body: f.auto_reply_body.value.replace(/\s+$/, ""),
+          review_link: f.review_link.value.trim() || null, review_subject: f.review_subject.value.trim() || null,
+          review_body: (f.review_body.value.replace(/\s+$/, "") === REVIEW_DEFAULT ? "" : f.review_body.value.replace(/\s+$/, "")) || null }, on ? "Saved. Auto-reply is on" : "Saved");
         location.hash = "#/site";
       } catch (err) { toast("Couldn't save. Try again."); btn.disabled = false; }
       return;

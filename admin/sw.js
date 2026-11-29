@@ -1,7 +1,7 @@
 // Network-first: always try for the latest version, fall back to the
 // cached app shell when offline. Data requests are never cached.
-const CACHE = "hpp-admin-v33";
-const SHELL = ["/admin/", "/admin/config.js", "/admin/site-admin.js", "/admin/push.js", "/admin/stats-admin.js", "/admin/stage-local.js", "/admin/vendor/supabase-2.45.4/supabase.js",
+const CACHE = "hpp-admin-v34";
+const SHELL = ["/admin/", "/admin/config.js", "/admin/site-admin.js", "/admin/push.js", "/admin/stats-admin.js", "/admin/stage-local.js", "/admin/gift-cert.js", "/admin/vendor/supabase-2.45.4/supabase.js",
   "/admin/manifest.webmanifest", "/images/apple-touch-icon.png?v=3"];
 
 self.addEventListener("install", (e) => {

@@ -100,6 +100,14 @@
   .att-grid a { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--beige); display: grid; place-items: center; }
   .att-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .att-file { display: inline-flex; align-items: center; gap: 6px; margin: 6px 6px 0 0; padding: 6px 10px; border-radius: 10px; background: var(--cream); border: 1px solid var(--line); font-size: 12px; color: var(--ink); text-decoration: none; cursor: pointer; }
+  .tools { display: grid; gap: 8px; margin: 2px 0 14px; }
+  .tool-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1px solid var(--line); background: #fff;
+    border-radius: 12px; padding: 12px; font-size: 14px; font-weight: 600; color: var(--ink); }
+  .tool-btn small { font-weight: 400; color: var(--muted); }
+  .tool-btn:disabled { opacity: .6; }
+  .reply-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  .reply-file { display: inline-flex; align-items: center; gap: 6px; background: var(--beige); border-radius: 99px; padding: 5px 6px 5px 10px; font-size: 12px; }
+  .reply-file button { border: 0; background: rgba(0,0,0,.08); border-radius: 99px; width: 20px; height: 20px; font-size: 12px; line-height: 20px; padding: 0; }
   .reply-box { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 6px 0 14px; }
   .reply-box textarea { width: 100%; min-height: 90px; border: 0; outline: none; resize: none; font-size: 16px; background: none; }
   /* writing boxes grow with their text instead of scrolling inside */
@@ -545,8 +553,14 @@
           ];
           return { connected: true, account: "order@homepaintedplatters.com", messages: demoMail[body.inquiry_id] };
         }
+        if (body.action === "review_request") {
+          const m = { id: "m" + Date.now(), date: new Date().toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: "How do you like your platter?", text: "Hi Sarah,\n\nI hope you're enjoying your platter! … Leave a review: https://g.page/r/demo/review", attachments: [], outgoing: true };
+          (demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || []).push(m);
+          return { ok: true, message: m, review_requested_at: m.date };
+        }
         if (body.action === "send") {
-          const m = { id: "m" + Date.now(), date: new Date().toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: "Re: We received your inquiry", text: body.text, attachments: [], outgoing: true };
+          const m = { id: "m" + Date.now(), date: new Date().toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: "Re: We received your inquiry", text: body.text,
+            attachments: (body.attachments || []).map((a, i) => ({ filename: a.filename, mimeType: "application/octet-stream", size: a.data.length, attachmentId: "x" + i })), outgoing: true };
           (demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || []).push(m);
           return { ok: true, message: m };
         }
@@ -772,6 +786,34 @@
     });
   }
 
+  // ---------- files attached to the next reply (e.g. a gift certificate) ----------
+  let replyFiles = []; // [{ blob, filename }]
+  function renderReplyFiles() {
+    const box = $("reply-files"); if (!box) return;
+    box.innerHTML = replyFiles.map((f, i) => `<span class="reply-file">📎 ${esc(f.filename)}<button type="button" data-unattach="${i}" aria-label="Remove">✕</button></span>`).join("");
+  }
+  const blobToB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
+
+  // ---------- review request ----------
+  function reviewLabel(r) {
+    if (!r.review_requested_at) return "⭐ Ask for a review";
+    const d = new Date(r.review_requested_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return `⭐ Review requested ${esc(d)} <small>· send again</small>`;
+  }
+
+  // ---------- gift certificate: details from the website form's message ----------
+  function giftDetails(r) {
+    const msg = r.message || "", line = (k) => (msg.match(new RegExp("^" + k + ":\\s*(.+)$", "mi")) || [])[1] || "";
+    const stand = r.stand && r.stand !== "none" ? " with stand" : "";
+    return {
+      recipient: line("For"), from: (r.name || "").trim().split(/\s+/)[0] || "",
+      includes: r.platter ? platterLabel(r.platter) + stand : "",
+      message: line("Gift message").replace(/^[“"]|[”"]$/g, ""),
+      code: "HPP-" + String(r.id).replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase(),
+      canEmail: !!r.email,
+    };
+  }
+
   async function loadThread(inquiryId) {
     const box = $("email-thread"); if (!box) return;
     let res;
@@ -789,8 +831,10 @@
       <div class="thread" id="thread-list">${res.messages.length ? res.messages.map(mailBubble).join("") : `<div class="mail-note">No emails with this customer yet.</div>`}</div>
       <div class="reply-box">
         <textarea id="reply-text" placeholder="Write a reply…"></textarea>
+        <div class="reply-files" id="reply-files"></div>
         <div class="row-end"><span class="from">From ${esc(res.account)}</span><button class="btn" id="reply-send" type="button">Send</button></div>
       </div>`;
+    renderReplyFiles();
     hydrateAttachments(box);
     const r = rows.find((x) => String(x.id) === String(inquiryId)); if (r) { r.email_unread = false; }
   }
@@ -803,15 +847,52 @@
       catch { toast("Couldn't open the attachment"); }
       return;
     }
+    const un = e.target.closest("[data-unattach]");
+    if (un) { replyFiles.splice(Number(un.dataset.unattach), 1); renderReplyFiles(); return; }
+
+    const rv = e.target.closest("[data-review]");
+    if (rv) {
+      const r = rows.find((x) => x.id === route()); if (!r) return;
+      if (r.review_requested_at && !confirm("You already asked this customer for a review. Send another request?")) return;
+      rv.disabled = true; rv.textContent = "Sending…";
+      try {
+        const res = await api.gmail({ action: "review_request", inquiry_id: r.id });
+        r.review_requested_at = res.review_requested_at || new Date().toISOString();
+        const list = $("thread-list");
+        if (list && res.message) { list.querySelector(".mail-note")?.remove(); list.insertAdjacentHTML("beforeend", mailBubble(res.message)); }
+        toast("Review request sent");
+      } catch (err) { toast(err.message || "Couldn't send. Try again."); }
+      finally { rv.disabled = false; rv.innerHTML = reviewLabel(r); }
+      return;
+    }
+
+    if (e.target.closest("[data-gift]")) {
+      const r = rows.find((x) => x.id === route()); if (!r || !window.HPP_GIFT) return;
+      const res = await window.HPP_GIFT.open(giftDetails(r));
+      if (!res) return;
+      if (res.action === "saved") { toast("Certificate saved"); return; }
+      replyFiles.push({ blob: res.blob, filename: res.filename }); renderReplyFiles();
+      const ta = $("reply-text");
+      if (ta && !ta.value.trim()) {
+        const first = (r.name || "").trim().split(/\s+/)[0] || "there", who = giftDetails(r).recipient;
+        ta.value = `Hi ${first},\n\nHere's your gift certificate${who ? " for " + who : ""}! You can print it or forward this email. When they're ready, they just email a photo of their home to order@homepaintedplatters.com and I'll take it from there.\n\nThank you so much,\nEleni`;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      $("reply-text")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      toast(ta ? "Attached to your reply. Check it and tap Send" : "Connect Gmail to email it");
+      return;
+    }
+
     if (!e.target.closest("#reply-send")) return;
     const id = route(); const ta = $("reply-text"); const btn = $("reply-send");
     const text = ta.value.trim(); if (!text) { toast("Write a message first"); return; }
     btn.disabled = true; btn.innerHTML = `<span class="spin" style="border-color:rgba(255,255,255,.35);border-top-color:#fff;width:14px;height:14px;vertical-align:-2px;margin-right:6px"></span>Sending`;
     try {
-      const res = await api.gmail({ action: "send", inquiry_id: id, text });
+      const attachments = await Promise.all(replyFiles.map(async (f) => ({ filename: f.filename, mimeType: f.blob.type || "image/png", data: await blobToB64(f.blob) })));
+      const res = await api.gmail({ action: "send", inquiry_id: id, text, attachments });
       const list = $("thread-list");
-      if (list) { list.querySelector(".mail-note")?.remove(); list.insertAdjacentHTML("beforeend", mailBubble(res.message)); }
-      ta.value = ""; toast("Sent");
+      if (list) { list.querySelector(".mail-note")?.remove(); list.insertAdjacentHTML("beforeend", mailBubble(res.message)); hydrateAttachments(list); }
+      ta.value = ""; replyFiles = []; renderReplyFiles(); toast("Sent");
     } catch (err) { toast(err.message || "Couldn't send. Try again."); }
     finally { btn.disabled = false; btn.textContent = "Send"; }
   });
@@ -1029,6 +1110,9 @@
     const idx = flow.findIndex((s) => s.id === r.status);
     const photos = (Array.isArray(r.photos) ? r.photos : [])
       .filter((u) => typeof u === "string" && (u.startsWith("storage:") || safeUrl(u)));
+    const isGift = /^Gift certificate\b/i.test(r.message || "");
+    const canReview = r.status === "delivered" && !!r.email;
+    if (!sameOrder) replyFiles = [];
 
     $("view").innerHTML = `
       <div class="detail">
@@ -1061,6 +1145,11 @@
           <div class="section"><div class="photos">${photos.map((u) => u.startsWith("storage:")
             ? `<a data-photo="${esc(u.slice(8))}" target="_blank" rel="noopener"><img alt="Customer photo" loading="lazy"></a>`
             : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div></div>` : ""}
+
+        ${isGift || canReview ? `<div class="tools">
+          ${isGift ? `<button class="tool-btn" data-gift>🎁 Make gift certificate</button>` : ""}
+          ${canReview ? `<button class="tool-btn" data-review>${reviewLabel(r)}</button>` : ""}
+        </div>` : ""}
 
         ${r.email ? `<div class="section-title">Emails</div><div id="email-thread" data-inquiry="${esc(r.id)}"><div class="mail-loading"><span class="spin"></span>Loading emails…</div></div>` : ""}
 
@@ -1275,6 +1364,7 @@
 </script>
 <script src="/admin/site-admin.js"></script>
 <script src="/admin/stage-local.js"></script>
+<script src="/admin/gift-cert.js"></script>
 <script src="/admin/push.js"></script>
 <script src="/admin/stats-admin.js"></script>
 </body>

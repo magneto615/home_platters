@@ -42,7 +42,9 @@ const DARK_CSS = `
   [data-ogsb] .hpp-btn { background:#C9A56D !important; }
 `;
 
-export function autoReplyHtml(text, subject) {
+// button: the gold button under the message; preheader: the preview line mail apps show
+export function autoReplyHtml(text, subject, button = { label: "See our work", href: `${SITE}/#gallery` },
+  preheader = "Thank you for reaching out to Home Painted Platters.") {
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -51,7 +53,7 @@ export function autoReplyHtml(text, subject) {
 <style>${DARK_CSS}</style>
 </head>
 <body class="hpp-bg" style="margin:0;padding:0;background:#F8F6F3;">
-<div style="display:none;max-height:0;overflow:hidden;">Thank you for reaching out to Home Painted Platters.</div>
+<div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(preheader)}</div>
 <table role="presentation" class="hpp-bg" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F6F3;">
   <tr><td align="center" style="padding:28px 14px;">
     <table role="presentation" class="hpp-card" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#FFFFFF;border:1px solid #E8E3DD;border-radius:6px;">
@@ -72,7 +74,7 @@ export function autoReplyHtml(text, subject) {
       <tr><td align="center" style="padding:4px 36px 34px;">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
           <td class="hpp-btn" style="background:#C9A56D;border-radius:2px;">
-            <a href="${SITE}/#gallery" style="display:inline-block;padding:13px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:#1A1917;text-decoration:none;">See our work</a>
+            <a href="${escapeHtml(button.href)}" style="display:inline-block;padding:13px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:#1A1917;text-decoration:none;">${escapeHtml(button.label)}</a>
           </td>
         </tr></table>
       </td></tr>

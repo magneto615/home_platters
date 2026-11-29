@@ -177,7 +177,8 @@ async function conversation(token: string, me: string, email: string, mentions =
 const encWord = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(s)))}?=`;
 function bytesToB64(bytes: Uint8Array) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); }
 
-async function sendMail(token: string, opts: { fromName: string; fromEmail: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string; replyTo?: string; alert?: boolean; html?: string }) {
+type Attachment = { filename: string; mimeType: string; data: string }; // data = base64
+async function sendMail(token: string, opts: { fromName: string; fromEmail: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string; replyTo?: string; alert?: boolean; html?: string; attachments?: Attachment[] }) {
   const lines = [
     `From: ${encWord(opts.fromName)} <${opts.fromEmail}>`,
     `To: ${opts.to}`,
@@ -201,6 +202,18 @@ async function sendMail(token: string, opts: { fromName: string; fromEmail: stri
     lines.push("Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64");
     body = enc(opts.body);
   }
+  if (opts.attachments?.length) {
+    // wrap the message so files can ride along: [text or text+html] + each file
+    const mixed = "hpp-mix-" + crypto.randomUUID();
+    const ct = lines.findIndex((l) => l.startsWith("Content-Type:"));
+    const inner = lines.splice(ct).join("\r\n"); // the message's own Content-Type (+ encoding) headers
+    lines.push(`Content-Type: multipart/mixed; boundary="${mixed}"`);
+    const safe = (n: string) => n.replace(/[\r\n"]/g, "").slice(0, 120) || "file";
+    body = `--${mixed}\r\n${inner}\r\n\r\n${body}\r\n` +
+      opts.attachments.map((a) =>
+        `--${mixed}\r\nContent-Type: ${a.mimeType}; name="${safe(a.filename)}"\r\nContent-Disposition: attachment; filename="${safe(a.filename)}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${a.data.replace(/\s+/g, "").replace(/.{76}/g, "$&\r\n")}\r\n`).join("") +
+      `--${mixed}--`;
+  }
   const raw = bytesToB64(new TextEncoder().encode(lines.join("\r\n") + "\r\n\r\n" + body))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return gmail(token, "messages/send", {
@@ -221,6 +234,15 @@ function niceFirstName(name: string | null) {
   return first === first.toUpperCase() || first === first.toLowerCase()
     ? first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : first;
 }
+
+const DEFAULT_REVIEW_BODY = `Hi {first_name},
+
+I hope you're enjoying your {platter}! It was a joy to paint.
+
+If you have a minute, would you leave a short review? It helps other people find a handmade gift like yours, and it means a lot to a small business.
+
+Thank you so much,
+Eleni`;
 
 function fillTemplate(t: string, inq: Dict) {
   return t
@@ -573,13 +595,41 @@ Deno.serve(async (req) => {
         const convo = await conversation(token, auth.email, inq.email.toLowerCase());
         const last = convo[convo.length - 1];
         const subject = last ? (/^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject || "Your Home Painted Platters inquiry"}`) : "Your Home Painted Platters inquiry";
+        // optional files (e.g. a gift certificate made in the app): up to 3 images/PDFs, ~7 MB each
+        const files: Attachment[] = (Array.isArray(body.attachments) ? body.attachments : []).slice(0, 3)
+          .filter((a: Dict) => a && typeof a.data === "string" && a.data.length < 10_000_000 &&
+            /^(image\/(png|jpeg)|application\/pdf)$/.test(String(a.mimeType)))
+          .map((a: Dict) => ({ filename: String(a.filename || "attachment"), mimeType: String(a.mimeType), data: String(a.data) }));
         const sent = await sendMail(token, {
           fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: inq.email,
-          subject, body: text, threadId: last?.threadId, inReplyTo: last?.messageId || undefined,
+          subject, body: text, threadId: last?.threadId, inReplyTo: last?.messageId || undefined, attachments: files,
         });
         const full = await gmail(token, `messages/${sent.id}?format=full`);
         await admin.from("inquiries").update({ last_email_at: new Date().toISOString() }).eq("id", inq.id);
         return json({ ok: true, message: parseMessage(full, auth.email) });
+      }
+
+      // "Ask for a review": designed email with a button to the Google review page
+      case "review_request": {
+        const s = await settings();
+        const link = String(s.review_link ?? "").trim();
+        if (!/^https:\/\//.test(link)) return json({ error: "Add your Google review link first (Edit Website → Email & auto-reply)." }, 400);
+        const { data: inq } = await admin.from("inquiries").select("id,email,name,platter").eq("id", body.inquiry_id).maybeSingle();
+        if (!inq?.email) return json({ error: "This order has no email address." }, 400);
+        const first = niceFirstName(inq.name);
+        const text = fillTemplate(String(s.review_body || DEFAULT_REVIEW_BODY), inq);
+        const subject = fillTemplate(String(s.review_subject || "How do you like your platter?"), inq);
+        const convo = await conversation(token, auth.email, inq.email.toLowerCase());
+        const last = convo[convo.length - 1];
+        const sent = await sendMail(token, {
+          fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: inq.email,
+          subject, body: `${text}\n\nLeave a review: ${link}`, threadId: last?.threadId, inReplyTo: last?.messageId || undefined,
+          html: autoReplyHtml(text, subject, { label: "Leave a review", href: link }, `${first}, would you share a few words about your platter?`),
+        });
+        const full = await gmail(token, `messages/${sent.id}?format=full`);
+        const now = new Date().toISOString();
+        await admin.from("inquiries").update({ last_email_at: now, review_requested_at: now }).eq("id", inq.id);
+        return json({ ok: true, message: parseMessage(full, auth.email), review_requested_at: now });
       }
 
       case "attachment": {

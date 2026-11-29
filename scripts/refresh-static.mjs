@@ -89,6 +89,8 @@ function build({ products, addons, gallery, settings }) {
       "No. The platters are decorative only: hand wash gently with mild soap and warm water, and don't put them in the dishwasher or microwave."],
     ["What occasions is it good for?",
       "Housewarmings, new homeowners, weddings, anniversaries, realtor closing gifts, or any milestone tied to a special home."],
+    ["Do you offer gift certificates?",
+      "Yes. Choose \"A gift certificate\" on the inquiry form and you'll receive a printable certificate to give. The recipient emails a photo of their home whenever they're ready, so it works for surprises and last-minute gifts."],
   ];
   out.faq = "\n" + faq.map(([q, a]) => `            <details>
                 <summary>${esc(q)}</summary>

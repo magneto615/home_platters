@@ -26,6 +26,11 @@ alter table public.inquiries add column if not exists last_email_at timestamptz;
 alter table public.site_settings add column if not exists auto_reply_enabled boolean not null default false;
 alter table public.site_settings add column if not exists email_from_name text not null default 'Home Painted Platters';
 alter table public.site_settings add column if not exists auto_reply_subject text not null default 'We received your inquiry – Home Painted Platters';
+-- review request email (sent from an order once it is delivered)
+alter table public.site_settings add column if not exists review_link text;
+alter table public.site_settings add column if not exists review_subject text;
+alter table public.site_settings add column if not exists review_body text;
+alter table public.inquiries add column if not exists review_requested_at timestamptz;
 alter table public.site_settings add column if not exists auto_reply_body text not null default
 'Hi {first_name},
 
