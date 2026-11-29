@@ -296,7 +296,6 @@
   <button class="fab" id="add" aria-label="Add order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <nav class="tabbar" aria-label="Sections">
     <button data-go="#/" id="nav-orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders</button>
-    <button data-go="#/stats" id="nav-stats"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Stats</button>
     <button data-go="#/site" id="nav-site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>Edit Website</button>
     <button data-go="#/view" id="nav-view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>View Website</button>
   </nav>
@@ -640,10 +639,10 @@
     const inView = h === "#/view";
     const inStats = h === "#/stats";
     const mark = (el, on) => { if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); };
-    mark($("nav-orders"), !inSite && !inView && !inStats); mark($("nav-site"), inSite); mark($("nav-view"), inView); mark($("nav-stats"), inStats);
+    mark($("nav-orders"), !inSite && !inView && !inStats); mark($("nav-site"), inSite || inStats); mark($("nav-view"), inView);
     if (inStats) {
       document.body.classList.remove("previewing");
-      $("back").classList.add("hidden"); $("list-controls").classList.add("hidden"); $("add").classList.add("hidden");
+      $("back").classList.remove("hidden"); $("list-controls").classList.add("hidden"); $("add").classList.add("hidden");
       $("title").textContent = "Stats";
       if (window.HPP_STATS_VIEW) window.HPP_STATS_VIEW.render();
       return;
@@ -1243,7 +1242,24 @@
     if (await save(id, { [f]: v }, "Saved") && f === "tracking") renderDetail(id);
   });
 
-  $("back").addEventListener("click", () => { location.hash = location.hash.startsWith("#/site/") ? "#/site" : ""; });
+  // iOS home-screen apps sometimes leave the dock floating mid-screen after the keyboard
+  // closes (the page "thinks" the screen is shorter). Keep fixed bars glued to the real bottom.
+  (function keepDockDown() {
+    const vv = window.visualViewport; if (!vv) return;
+    const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+    const fix = () => {
+      const bars = [document.querySelector(".tabbar"), $("add")];
+      const gap = typing() ? 0 : Math.round(vv.offsetTop + vv.height - window.innerHeight);
+      bars.forEach((el) => { if (el) el.style.transform = gap > 1 ? `translateY(${gap}px)` : ""; });
+    };
+    const settle = () => { if (typing()) return; window.scrollTo(window.scrollX, window.scrollY); fix(); setTimeout(fix, 250); };
+    vv.addEventListener("resize", fix); vv.addEventListener("scroll", fix);
+    document.addEventListener("focusout", () => setTimeout(settle, 80));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(settle, 80); });
+    window.addEventListener("hashchange", () => setTimeout(settle, 50));
+  })();
+
+  $("back").addEventListener("click", () => { const h = location.hash; location.hash = h.startsWith("#/site/") || h === "#/stats" ? "#/site" : ""; });
   document.querySelector(".tabbar").addEventListener("click", (e) => {
     const b = e.target.closest("[data-go]"); if (!b) return;
     if (b.dataset.go === "#/site" && window.HPP_SITE) {

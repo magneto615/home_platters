@@ -318,6 +318,10 @@ Eleni`;
           <div class="srow-name">Announcement, lead time &amp; main photo</div>
           <div class="srow-sub">${s.banner_text ? "Banner: " + esc(s.banner_text) : "No banner"} · ${esc(s.lead_time || "")}</div>
         </div></div>
+        <div class="srow"><div class="srow-main" data-goto="#/stats">
+          <div class="srow-name">Stats</div>
+          <div class="srow-sub">Visitors, where they came from, and tracked links</div>
+        </div></div>
         <div class="srow"><div class="srow-main" data-goto="#/site/email">
           <div class="srow-name">Email &amp; auto-reply</div>
           <div class="srow-sub">${s.auto_reply_enabled ? "Auto-reply on" : "Auto-reply off"} · Gmail connection for order emails</div>
