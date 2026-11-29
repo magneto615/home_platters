@@ -807,7 +807,7 @@
     const stand = r.stand && r.stand !== "none" ? " with stand" : "";
     return {
       recipient: line("For"), from: (r.name || "").trim().split(/\s+/)[0] || "",
-      includes: r.platter ? platterLabel(r.platter) + stand : "",
+      includes: r.platter && !/gift certificate/i.test(r.platter) ? platterLabel(r.platter) + stand : "",
       message: line("Gift message").replace(/^[“"]|[”"]$/g, ""),
       code: "HPP-" + String(r.id).replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase(),
       canEmail: !!r.email,

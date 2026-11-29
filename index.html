@@ -486,11 +486,6 @@
             background: white;
         }
 
-        .kind-opts { display: flex; gap: 0.6rem; flex-wrap: wrap; }
-        .form-group .kind-opt { flex: 1 1 12rem; display: flex; align-items: center; gap: 0.6rem; padding: 0.9rem 1rem; border: 1px solid var(--beige);
-            background: var(--cream); cursor: pointer; font-size: 0.95rem; letter-spacing: 0; text-transform: none; margin: 0; }
-        .form-group .kind-opt:has(input:checked) { border-color: var(--accent-gold); box-shadow: inset 0 0 0 1px var(--accent-gold); }
-        .form-group .kind-opt input { padding: 0; border: 0; accent-color: #A8742A; width: auto; margin: 0; }
         .kind-hint { font-size: 0.85rem; color: var(--warm-gray); margin-top: 0.6rem; line-height: 1.5; }
         [data-home-only][hidden], #giftFields[hidden] { display: none !important; }
 
@@ -1509,7 +1504,7 @@
           "name": "Do you offer gift certificates?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Choose \"A gift certificate\" on the inquiry form and you'll receive a printable certificate to give. The recipient emails a photo of their home whenever they're ready, so it works for surprises and last-minute gifts."
+            "text": "Yes. Choose \"Gift certificate\" as the platter option on the inquiry form and you'll receive a printable certificate to give. The recipient emails a photo of their home whenever they're ready, so it works for surprises and last-minute gifts."
           }
         }
       ]
@@ -1746,8 +1741,6 @@
             <!-- /live:pricing -->
 </div>
             
-            <p style="text-align: center; margin: 2rem 0 0;">Giving it as a surprise? <a href="#gift" style="color: var(--soft-black); text-decoration-color: var(--accent-gold);">Order a gift certificate →</a></p>
-            <p style="text-align: center; margin: 0.8rem 0 0;">Real estate agent? <a href="realtors.html" style="color: var(--soft-black); text-decoration-color: var(--accent-gold);">Closing gifts for your clients →</a></p>
 
             <div class="pricing-details" style="background: white; padding: 3rem; border-radius: 2px; border: 1px solid rgba(184, 175, 165, 0.2); margin-top: 2rem;">
                 <h3 style="font-family: 'Cormorant Garamond', serif; font-size: 1.8rem; margin-bottom: 1.5rem; text-align: center; color: var(--soft-black);">Add-On Items</h3>
@@ -1841,7 +1834,7 @@
             </details>
             <details>
                 <summary>Do you offer gift certificates?</summary>
-                <p>Yes. Choose &quot;A gift certificate&quot; on the inquiry form and you&#39;ll receive a printable certificate to give. The recipient emails a photo of their home whenever they&#39;re ready, so it works for surprises and last-minute gifts.</p>
+                <p>Yes. Choose &quot;Gift certificate&quot; as the platter option on the inquiry form and you&#39;ll receive a printable certificate to give. The recipient emails a photo of their home whenever they&#39;re ready, so it works for surprises and last-minute gifts.</p>
             </details>
 <!-- /live:faq -->
         </div>
@@ -1867,24 +1860,6 @@
                         <label for="email">Email</label>
                         <input type="email" id="email" name="email" required>
                     </div>
-                    <div class="form-group">
-                        <label>What would you like?</label>
-                        <div class="kind-opts" role="radiogroup">
-                            <label class="kind-opt"><input type="radio" name="orderKind" value="platter" checked> A platter of a home</label>
-                            <label class="kind-opt"><input type="radio" name="orderKind" value="gift"> A gift certificate</label>
-                        </div>
-                        <p class="kind-hint" id="giftHint" hidden>Perfect when it's a surprise or you don't have a photo yet. You'll receive a printable certificate, and they send a photo of their home whenever they're ready.</p>
-                    </div>
-                    <div id="giftFields" hidden>
-                        <div class="form-group">
-                            <label for="giftFor">Who is it for?</label>
-                            <input type="text" id="giftFor" placeholder="e.g. Mom &amp; Dad">
-                        </div>
-                        <div class="form-group">
-                            <label for="giftMessage">Message for the certificate (Optional)</label>
-                            <input type="text" id="giftMessage" maxlength="160" placeholder="e.g. Merry Christmas! Love, Sarah">
-                        </div>
-                    </div>
                     <div class="form-group" data-home-only>
                         <label for="homeAddress">Home Address (Optional)</label>
                         <input type="text" id="homeAddress" name="homeAddress" placeholder="For Google Street View reference">
@@ -1899,8 +1874,20 @@
                             <option value="15&quot; x 11&quot; Oval">15&quot; x 11&quot; Oval</option>
                             <option value="15&quot; x 11&quot; Rectangle">15&quot; x 11&quot; Rectangle</option>
                             <option value="14&quot; x 11&quot; Wavy">14&quot; x 11&quot; Wavy</option>
+                            <option value="Gift certificate">Gift certificate</option>
                         <!-- /live:platter-options -->
 </select>
+                        <p class="kind-hint" id="giftHint" hidden>Perfect when it's a surprise or you don't have a photo yet. You'll receive a printable certificate, and they send a photo of their home whenever they're ready.</p>
+                    </div>
+                    <div id="giftFields" hidden>
+                        <div class="form-group">
+                            <label for="giftFor">Who is it for?</label>
+                            <input type="text" id="giftFor" placeholder="e.g. Mom &amp; Dad">
+                        </div>
+                        <div class="form-group">
+                            <label for="giftMessage">Message for the certificate (Optional)</label>
+                            <input type="text" id="giftMessage" maxlength="160" placeholder="e.g. Merry Christmas! Love, Sarah">
+                        </div>
                     </div>
                     <div class="form-group">
                         <label for="standOption">Stand Option</label>
@@ -1966,8 +1953,8 @@
         const pageLoadedAt = Date.now();
         // Save the inquiry (with photos) to the Orders app, then show our thank-you page.
         // If it can't be saved, keep the customer on the form with a clear message.
-        // "A platter of a home" vs "A gift certificate"
-        function isGift() { const r = contactForm.querySelector('input[name="orderKind"]:checked'); return !!r && r.value === 'gift'; }
+        // "Gift certificate" chosen as the platter option
+        function isGift() { return document.getElementById('platterOption').value === 'Gift certificate'; }
         function applyOrderKind() {
             const gift = isGift();
             document.getElementById('giftFields').hidden = !gift;
@@ -1980,11 +1967,11 @@
             msg.placeholder = gift ? 'e.g. when you need it by, or who to send it to'
                 : 'Include details about your home, preferred platter size and shape, and any special requests.';
         }
-        contactForm.querySelectorAll('input[name="orderKind"]').forEach(function (r) { r.addEventListener('change', applyOrderKind); });
+        document.getElementById('platterOption').addEventListener('change', applyOrderKind);
         // links like /#gift open the form with the gift certificate chosen
         function openGift() {
             if (location.hash !== '#gift') return;
-            contactForm.querySelector('input[name="orderKind"][value="gift"]').checked = true; applyOrderKind();
+            document.getElementById('platterOption').value = 'Gift certificate'; applyOrderKind();
             document.getElementById('contact').scrollIntoView({ behavior: 'smooth' });
         }
         openGift(); window.addEventListener('hashchange', openGift);
@@ -2020,7 +2007,6 @@
                     data.set('message', lines.join('\n') + (notes ? '\n\n' + notes : ''));
                     data.delete('photos[]'); data.delete('homeAddress');
                 }
-                data.delete('orderKind');
                 data.append('_elapsed', String(Date.now() - pageLoadedAt));
                 if (window.HPP_STATS) data.append('_came_from', window.HPP_STATS.cameFrom());
                 const res = await postWithTimeout(INQUIRY_ENDPOINT, data, 25000);
