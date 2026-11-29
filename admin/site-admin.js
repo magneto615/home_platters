@@ -199,31 +199,24 @@
     input.click();
   }
 
-  // ---------- AI staging ----------
+  // ---------- staging (free, on the phone: see stage-local.js) ----------
   let stage = null; // { original: {blob,url}, staged: {blob,url} | null, pick: "original"|"staged", busy }
-  const blobToDataUrl = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
-  async function dataUrlToBlob(u) { return (await fetch(u)).blob(); }
 
   function renderStageBox() {
     const box = $("stage-box"); if (!box || !stage) return;
     box.classList.remove("hidden");
-    if (stage.busy) {
-      box.innerHTML = `<button type="button" class="btn-stage" disabled><span class="spinner"></span>Staging… <span id="stage-secs">0</span>s</button>
-        <p class="stage-hint">Usually 30–90 seconds. Keep the app open.</p>`;
-      return;
-    }
     if (!stage.staged) {
-      box.innerHTML = `<button type="button" class="btn-stage" data-stage-run>✨ Stage photo on linen background</button>
-        <p class="stage-hint">AI places this plate on the beige linen &amp; eucalyptus background. You'll compare before saving.</p>`;
+      box.innerHTML = `<button type="button" class="btn-stage" data-stage-run>✨ Place on linen background</button>
+        <p class="stage-hint">Cuts the plate out of this photo and places it on the beige linen &amp; eucalyptus background. Free, done on this phone.</p>`;
       return;
     }
     box.innerHTML = `
       <div class="stage-compare">
         <button type="button" class="stage-opt" data-stage-pick="original" aria-pressed="${stage.pick === "original"}"><img src="${stage.original.url}" alt="">Original</button>
-        <button type="button" class="stage-opt" data-stage-pick="staged" aria-pressed="${stage.pick === "staged"}"><img src="${stage.staged.url}" alt="">Staged</button>
+        <button type="button" class="stage-opt" data-stage-pick="staged" aria-pressed="${stage.pick === "staged"}"><img src="${stage.staged.url}" alt="">On linen</button>
       </div>
-      <p class="stage-hint">Check the lettering, names and dates match the original before saving. Tap a photo to choose it.</p>
-      <div class="stage-actions"><button type="button" class="btn-lite" data-stage-run>Try again</button></div>`;
+      <p class="stage-hint">Tap a photo to choose which one to save.</p>
+      <div class="stage-actions"><button type="button" class="btn-lite" data-stage-run>Adjust again</button></div>`;
   }
   function choose(which) {
     stage.pick = which;
@@ -233,22 +226,18 @@
     renderStageBox();
   }
   async function runStaging() {
-    if (!stage || stage.busy) return;
-    stage.busy = true; renderStageBox();
-    const t0 = Date.now();
-    const timer = setInterval(() => { const s = $("stage-secs"); if (s) s.textContent = Math.round((Date.now() - t0) / 1000); }, 1000);
+    if (!stage || stage.busy || !window.HPP_STAGE) return;
+    stage.busy = true;
     try {
-      const res = await api.stagePhoto(await blobToDataUrl(stage.original.blob));
-      const blob = await dataUrlToBlob(res.image);
+      const blob = await window.HPP_STAGE.open(stage.original.blob);
+      if (!blob) return;
       if (stage.staged) URL.revokeObjectURL(stage.staged.url);
       stage.staged = { blob, url: URL.createObjectURL(blob) };
-      stage.busy = false;
       choose("staged");
-      toast("Staged. Compare and choose");
+      toast("Placed on linen. Compare and choose");
     } catch (e) {
-      stage.busy = false; renderStageBox();
-      toast(e.message || "Staging failed. Try again.");
-    } finally { clearInterval(timer); }
+      console.error(e); toast("That didn't work. Try again.");
+    } finally { stage.busy = false; }
   }
 
   async function uploadPending() {

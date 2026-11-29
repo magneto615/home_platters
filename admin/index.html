@@ -395,15 +395,6 @@
         const m = (url || "").match(/\/storage\/v1\/object\/public\/site-images\/(.+)$/);
         if (m) await sb.storage.from("site-images").remove([decodeURIComponent(m[1])]);
       },
-      async stagePhoto(image) {
-        const { data, error } = await sb.functions.invoke("stage-photo", { body: { image } });
-        if (error) {
-          let msg = "Staging failed. Try again.";
-          try { msg = (await error.context.json()).error || msg; } catch {}
-          throw new Error(msg);
-        }
-        return data;
-      },
       async gmail(body) {
         const { data, error } = await sb.functions.invoke("gmail", { body });
         if (error) {
@@ -544,7 +535,6 @@
         }
         return out;
       },
-      async stagePhoto(image) { await new Promise((r) => setTimeout(r, 1500)); return { image }; },
       async gmail(body) {
         await new Promise((r) => setTimeout(r, 400));
         if (body.action === "status") return { configured: true, connected: true, email: "order@homepaintedplatters.com", last_sync_at: new Date().toISOString() };
@@ -1284,6 +1274,7 @@
 })();
 </script>
 <script src="/admin/site-admin.js"></script>
+<script src="/admin/stage-local.js"></script>
 <script src="/admin/push.js"></script>
 <script src="/admin/stats-admin.js"></script>
 </body>

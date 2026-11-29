@@ -1,7 +1,7 @@
 // Network-first: always try for the latest version, fall back to the
 // cached app shell when offline. Data requests are never cached.
-const CACHE = "hpp-admin-v27";
-const SHELL = ["/admin/", "/admin/config.js", "/admin/site-admin.js", "/admin/push.js", "/admin/stats-admin.js", "/admin/vendor/supabase-2.45.4/supabase.js",
+const CACHE = "hpp-admin-v28";
+const SHELL = ["/admin/", "/admin/config.js", "/admin/site-admin.js", "/admin/push.js", "/admin/stats-admin.js", "/admin/stage-local.js", "/admin/vendor/supabase-2.45.4/supabase.js",
   "/admin/manifest.webmanifest", "/images/apple-touch-icon.png?v=2"];
 
 self.addEventListener("install", (e) => {
@@ -10,13 +10,15 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && !k.startsWith("hpp-models")).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  // the photo cut-out tool's big files (kept separately by stage-local.js)
+  if (/\.(onnx|wasm)$/.test(url.pathname) || url.pathname.startsWith("/admin/vendor/ort")) return;
   // cache: "no-cache" = always ask the server if there's a newer version
   // (GitHub Pages otherwise lets browsers reuse files for 10 minutes)
   e.respondWith(

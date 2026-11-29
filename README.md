@@ -20,7 +20,7 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 | `thank-you.html` | Page shown after someone sends the contact form. |
 | `images/` | Website images, icons (`apple-touch-icon.png`, `icon-192.png`) and the share image (`social-share.jpg`). |
 | `admin/` | The Orders app. `index.html` (orders, login, push), `site-admin.js` (Edit Website tab, Team page), `push.js` (notifications), `sw.js` (offline helper), `config.js` (public database address and keys). |
-| `supabase/` | Database setup SQL and server functions (see below). `assets/staging-background.jpg` is the AI staging background. |
+| `supabase/` | Database setup SQL and server functions (see below). `assets/staging-background.jpg` is the photo staging background. |
 | `scripts/refresh-static.mjs`, `.github/workflows/refresh-static.yml` | Daily job that rewrites the built-in content of `index.html` (prices, products, gallery, FAQ, page title/description, structured data for Google) from the live database, between `<!-- live:… -->` markers. |
 | `.github/workflows/keep-awake.yml` | Twice-weekly check that keeps the free database from pausing (see "If the database pauses"). |
 
@@ -63,7 +63,7 @@ Setup SQL: `supabase/schema.sql`, `supabase/site_content.sql`, `supabase/push.sq
 | `submit-inquiry` | Receives the website form | No (public form) |
 | `send-push` | Sends notifications; called by the database trigger with a secret header | No (secret header) |
 | `manage-users` | Team page: list, invite, remove logins | Yes |
-| `stage-photo` | AI photo staging via OpenAI (switched off until a key is added) | Yes |
+| `stage-photo` | Old paid AI staging via OpenAI. Not used by the app any more (replaced by the free on-phone version) | Yes |
 | `gmail` | Connects the order@ Google Workspace mailbox: shows each customer's email conversations in their order, sends replies and the automatic "inquiry received" email from order@, and checks for new customer emails every 3 minutes (database cron `gmail-sync`) | App actions: yes. `/gmail/oauth`: one-time state. `/gmail/sync`: secret header |
 
 **Function secrets** (Dashboard → Edge Functions → Secrets; values are never stored in this repo):
@@ -114,8 +114,11 @@ JSON backup is emailed to order@; "Email a backup now" is under Edit Website →
 auto-reply. Every new inquiry is also copied to the "Home Painted Platters – Inquiries" Google Sheet in
 order@'s Google Drive (needs the Google Sheets API turned on in the Google Cloud project).
 
-**AI photo staging** — built but off. To turn on: add `OPENAI_API_KEY` under function secrets
-(OpenAI API usage is billed per image). The background is `site-images/staging/background.jpg`.
+**Photo staging (free)** — `admin/stage-local.js`. On the phone, a background-removal model
+(ISNet general-use, Apache-2.0, quantized to `admin/vendor/isnet-q8.onnx`) runs with ONNX Runtime Web
+(MIT, `admin/vendor/ort*`). It cuts the plate out, places it on `site-images/staging/background.jpg`
+with a soft shadow, and lets you drag/pinch and adjust brightness and warmth. Nothing is sent anywhere;
+the model downloads once (~45 MB) and is kept in the phone's Cache Storage (`hpp-models-v1`).
 
 **Import old Basin submissions** — export from Basin (paid feature) as CSV; imported rows are stored
 with `raw.imported = true`, which never triggers notifications. Re-importing skips rows already
