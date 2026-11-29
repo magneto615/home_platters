@@ -136,7 +136,9 @@
     const c = canvas(sil.width, band); c.getContext("2d").drawImage(sil, 0, H - band, sil.width, band, 0, 0, sil.width, band); return c;
   }
 
-  function open(blob) {
+  // opts.defaults: saved slider values; opts.onSave(values): store them for next time
+  const SLIDERS = ["size", "bright", "warm", "contrast", "side", "edge", "shStrength", "shLength", "shDir", "shSoft", "shRipple"];
+  function open(blob, opts = {}) {
     return new Promise(async (resolve) => {
       const wrap = document.createElement("div");
       wrap.className = "stg";
@@ -156,6 +158,8 @@
           .stg-tabs button{border:1px solid #d9d2cb;background:#fff;border-radius:99px;padding:6px 14px;font-size:13px;color:#5d544e}
           .stg-tabs button[aria-pressed="true"]{background:#3c3c3c;color:#fff;border-color:#3c3c3c}
           .stg-pane[hidden]{display:none}
+          .stg-save{text-align:center;padding:0 18px}
+          .stg-save button{border:0;background:none;color:#A8742A;font-size:13px;font-weight:600;padding:6px 10px;text-decoration:underline;text-underline-offset:3px}
           .stg-row{display:flex;align-items:center;gap:12px;margin:6px 0;font-size:13px;color:#5d544e}
           .stg-row span{width:82px}
           .stg-row input{flex:1;accent-color:#A8742A}
@@ -179,12 +183,14 @@
           </div>
           <div class="stg-pane" data-pane="shadow" hidden>
             <label class="stg-row"><span>Strength</span><input type="range" min="0" max="100" value="70" data-k="shStrength"></label>
-            <label class="stg-row"><span>Length</span><input type="range" min="0" max="100" value="40" data-k="shLength"></label>
+            <label class="stg-row"><span>Length</span><input type="range" min="-100" max="100" value="40" data-k="shLength"></label>
+            <p class="stg-hint" style="margin-top:-2px">Left: shadow behind · middle: under the plate · right: in front</p>
             <label class="stg-row"><span>Direction</span><input type="range" min="-100" max="100" value="40" data-k="shDir"></label>
             <label class="stg-row"><span>Softness</span><input type="range" min="0" max="100" value="45" data-k="shSoft"></label>
             <label class="stg-row"><span>Ripple</span><input type="range" min="0" max="100" value="60" data-k="shRipple"></label>
           </div>
         </div>
+        <div class="stg-save" hidden><button type="button" data-save>Save these settings for next time</button></div>
         <div class="stg-btns" hidden><button data-x>Cancel</button><button class="go" data-use>Use this photo</button></div>`;
       document.body.appendChild(wrap);
       const $ = (s) => wrap.querySelector(s);
@@ -215,8 +221,20 @@
       // starting values match the background: warm light from the window on the left
       const st = { size: 0.74, cx: OUT_W / 2, bottom: OUT_H * 0.8, bright: 0, warm: 8, contrast: -6, side: 35, edge: 1,
         shStrength: 70, shLength: 40, shDir: 40, shSoft: 45, shRipple: 60 };
+      const saved = opts.defaults || {};
+      for (const key of SLIDERS) if (typeof saved[key] === "number") st[key] = key === "size" ? saved[key] / 100 : saved[key];
+      const savedSize = typeof saved.size === "number";
       const fit = () => { const h = plate.height * (OUT_W * st.size) / plate.width; if (h > OUT_H * 0.7) st.size = (OUT_H * 0.7) * plate.width / plate.height / OUT_W; };
-      fit(); $('[data-k="size"]').value = Math.round(st.size * 100);
+      if (!savedSize) fit();
+      for (const key of SLIDERS) { const el = wrap.querySelector(`[data-k="${key}"]`); if (el) el.value = key === "size" ? Math.round(st.size * 100) : st[key]; }
+      $(".stg-save").hidden = !opts.onSave;
+      $("[data-save]")?.addEventListener("click", async (e) => {
+        const vals = {}; for (const key of SLIDERS) vals[key] = key === "size" ? Math.round(st.size * 100) : st[key];
+        const btn = e.currentTarget; btn.disabled = true; btn.textContent = "Saving…";
+        try { await opts.onSave(vals); btn.textContent = "Saved ✓ These will be used next time"; }
+        catch (err) { console.error(err); btn.textContent = "Couldn't save. Tap to try again"; }
+        finally { btn.disabled = false; }
+      });
       let edged = eroded(plate, st.edge), look = adjusted(edged, st), sil = silhouette(edged), feet = feetOf(sil);
       const tmp = canvas(OUT_W, OUT_H), tx = tmp.getContext("2d");
       const layer = canvas(OUT_W, OUT_H), lx = layer.getContext("2d");
@@ -260,16 +278,16 @@
         ctx.imageSmoothingQuality = "high";
         lx.setTransform(1, 0, 0, 1, 0, 0); lx.globalCompositeOperation = "source-over"; lx.globalAlpha = 1; lx.clearRect(0, 0, OUT_W, OUT_H);
         // 1) cast shadow: the plate's outline laid flat on the linen, fading with distance
-        if (k > 0 && st.shLength > 0) {
-          const len = h * (0.08 + st.shLength / 100 * 0.55), skew = (st.shDir / 100) * 1.1;
+        const dirY = st.shLength < 0 ? -1 : 1, len = h * Math.abs(st.shLength) / 100 * 0.63, skew = (st.shDir / 100) * 1.1;
+        if (k > 0 && len > 2) {
           const bl = blurred(sil, w, h, 4 + soft * 20);
           tx.setTransform(1, 0, 0, 1, 0, 0); tx.clearRect(0, 0, OUT_W, OUT_H); tx.globalCompositeOperation = "source-over";
-          tx.setTransform(1, 0, skew * (len / h), len / h, x, st.bottom); // shear so the top of the plate lands farthest away
+          tx.setTransform(1, 0, skew * (len / h), dirY * len / h, x, st.bottom); // top of the plate lands farthest away (in front, or behind when dirY = -1)
           tx.scale(1, -1); tx.translate(0, -h);
           tx.drawImage(bl.c, -bl.pad, -bl.pad, w + 2 * bl.pad, h + 2 * bl.pad);
           tx.setTransform(1, 0, 0, 1, 0, 0);
           tx.globalCompositeOperation = "destination-in"; // fade: dark at the base, gone at the far end
-          const g = tx.createLinearGradient(0, st.bottom, 0, st.bottom + len * 1.1);
+          const g = tx.createLinearGradient(0, st.bottom, 0, st.bottom + dirY * len * 1.1);
           g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
           tx.fillStyle = g; tx.fillRect(0, 0, OUT_W, OUT_H);
           lx.globalAlpha = 0.8 * k; lx.drawImage(tmp, 0, 0); lx.globalAlpha = 1;
@@ -283,8 +301,8 @@
         }
         // 3) contact shadow: tight and dark exactly where the feet touch the linen (not rippled: it sits right under the feet)
         if (k > 0) {
-          const len = h * (0.08 + st.shLength / 100 * 0.55), sk = (st.shDir / 100) * 1.1 * len, m = 60;
-          ripple(st.shRipple / 100, Math.min(x, x + sk) - w * 0.1 - m, st.bottom - h * 0.1 - m, Math.max(x + w, x + w + sk) + w * 0.1 + m, st.bottom + len * 1.15 + m);
+          const sk = skew * len, m = 60, far = st.bottom + dirY * len * 1.15;
+          ripple(st.shRipple / 100, Math.min(x, x + sk) - w * 0.1 - m, Math.min(st.bottom - h * 0.1, far) - m, Math.max(x + w, x + w + sk) + w * 0.1 + m, Math.max(st.bottom, far) + m);
         }
         if (k > 0) {
           const fh = feet.height * w / feet.width, bl = blurred(feet, w, fh, 3 + soft * 6);

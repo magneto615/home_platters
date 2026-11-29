@@ -229,7 +229,10 @@
     if (!stage || stage.busy || !window.HPP_STAGE) return;
     stage.busy = true;
     try {
-      const blob = await window.HPP_STAGE.open(stage.original.blob);
+      const blob = await window.HPP_STAGE.open(stage.original.blob, {
+        defaults: data.settings && data.settings.stage_defaults,
+        onSave: async (vals) => { await save("site_settings", { id: data.settings.id || 1, stage_defaults: vals }); },
+      });
       if (!blob) return;
       if (stage.staged) URL.revokeObjectURL(stage.staged.url);
       stage.staged = { blob, url: URL.createObjectURL(blob) };

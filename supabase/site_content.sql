@@ -42,6 +42,7 @@ create table if not exists public.site_settings (
   banner_text    text,                 -- optional announcement bar at the top of the site
   lead_time      text not null default '2-3 weeks',
   hero_image_url text,
+  stage_defaults jsonb,          -- saved slider values for "Place on linen" in the app
   updated_at     timestamptz not null default now()
 );
 
