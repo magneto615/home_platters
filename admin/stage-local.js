@@ -89,21 +89,51 @@
     return crop;
   }
 
-  // Brightness / warmth applied to the plate only.
-  function adjusted(src, bright, warm) {
-    const c = canvas(src.width, src.height), x = c.getContext("2d"); x.drawImage(src, 0, 0);
-    if (!bright && !warm) return c;
-    const id = x.getImageData(0, 0, c.width, c.height), p = id.data;
-    const b = 1 + bright / 100, rw = 1 + warm / 250, bw = 1 - warm / 250;
-    for (let i = 0; i < p.length; i += 4) { if (!p[i + 3]) continue; p[i] = p[i] * b * rw; p[i + 1] = p[i + 1] * b; p[i + 2] = p[i + 2] * b * bw; }
+  // ---- plate look: edge cleanup, brightness, warmth, contrast, light side ----
+  function eroded(src, px) {
+    if (!px) return src;
+    const w = src.width, h = src.height, c = canvas(w, h), x = c.getContext("2d"); x.drawImage(src, 0, 0);
+    const id = x.getImageData(0, 0, w, h), p = id.data, a = new Uint8Array(w * h);
+    for (let i = 0; i < a.length; i++) a[i] = p[i * 4 + 3];
+    let cur = a;
+    for (let k = 0; k < px; k++) { // shrink the edge 1px at a time (removes the old background's fringe)
+      const nx = new Uint8Array(cur);
+      for (let y = 1; y < h - 1; y++) for (let xx = 1; xx < w - 1; xx++) {
+        const i = y * w + xx; if (!cur[i]) continue;
+        const m = Math.min(cur[i - 1], cur[i + 1], cur[i - w], cur[i + w]); if (m < nx[i]) nx[i] = m;
+      }
+      cur = nx;
+    }
+    for (let i = 0; i < cur.length; i++) p[i * 4 + 3] = cur[i];
     x.putImageData(id, 0, 0); return c;
   }
-  // Cheap soft blur that works on every iPhone: shrink then enlarge.
-  function softShadow(plate, w, h, blurPx) {
-    const k = Math.max(4, blurPx), sw = Math.max(1, Math.round(w / k)), sh = Math.max(1, Math.round(h / k));
-    const small = canvas(sw + 4, sh + 4), sx = small.getContext("2d");
-    sx.drawImage(plate, 2, 2, sw, sh); sx.globalCompositeOperation = "source-in"; sx.fillStyle = "#3a2c22"; sx.fillRect(0, 0, small.width, small.height);
-    return small;
+  function adjusted(src, o) {
+    const c = canvas(src.width, src.height), x = c.getContext("2d"); x.drawImage(src, 0, 0);
+    if (!o.bright && !o.warm && !o.contrast && !o.side) return c;
+    const w = c.width, id = x.getImageData(0, 0, w, c.height), p = id.data;
+    const b = 1 + o.bright / 100, rw = 1 + o.warm / 250, bw = 1 - o.warm / 250, ct = 1 + o.contrast / 100, sd = o.side / 100 * 0.32;
+    for (let i = 0; i < p.length; i += 4) {
+      if (!p[i + 3]) continue;
+      const xx = (i / 4) % w, lit = b * (1 + sd * (0.5 - xx / w));
+      p[i] = ((p[i] * lit * rw) - 128) * ct + 128; p[i + 1] = ((p[i + 1] * lit) - 128) * ct + 128; p[i + 2] = ((p[i + 2] * lit * bw) - 128) * ct + 128;
+    }
+    x.putImageData(id, 0, 0); return c;
+  }
+  // ---- shadows, all built from the plate's real outline ----
+  // Soft blur that works on every iPhone: draw small, then scale up smoothly.
+  function blurred(src, w, h, amount) {
+    const k = Math.max(1, amount), sw = Math.max(2, Math.round(w / k)), sh = Math.max(2, Math.round(h / k));
+    const c = canvas(sw + 4, sh + 4), x = c.getContext("2d"); x.imageSmoothingQuality = "high";
+    x.drawImage(src, 2, 2, sw, sh); return { c, pad: 2 * w / sw };
+  }
+  function silhouette(plate) { // dark warm shape of the plate, small for speed
+    const W = 360, H = Math.max(1, Math.round(plate.height * W / plate.width));
+    const c = canvas(W, H), x = c.getContext("2d"); x.drawImage(plate, 0, 0, W, H);
+    x.globalCompositeOperation = "source-in"; x.fillStyle = "#2e2219"; x.fillRect(0, 0, W, H); return c;
+  }
+  function feetOf(sil) { // just the bottom of the shape (stand feet / where it touches the linen)
+    const H = sil.height, band = Math.max(3, Math.round(H * 0.07));
+    const c = canvas(sil.width, band); c.getContext("2d").drawImage(sil, 0, H - band, sil.width, band, 0, 0, sil.width, band); return c;
   }
 
   function open(blob) {
@@ -121,7 +151,11 @@
           .stg-busy{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;color:#5d544e;padding:24px}
           .stg-busy .spinner{width:28px;height:28px;border-width:3px}
           .stg-busy small{color:#8b827b}
-          .stg-ctl{padding:10px 18px 6px}
+          .stg-ctl{padding:8px 18px 4px}
+          .stg-tabs{display:flex;gap:6px;justify-content:center;margin:0 0 6px}
+          .stg-tabs button{border:1px solid #d9d2cb;background:#fff;border-radius:99px;padding:6px 14px;font-size:13px;color:#5d544e}
+          .stg-tabs button[aria-pressed="true"]{background:#3c3c3c;color:#fff;border-color:#3c3c3c}
+          .stg-pane[hidden]{display:none}
           .stg-row{display:flex;align-items:center;gap:12px;margin:6px 0;font-size:13px;color:#5d544e}
           .stg-row span{width:82px}
           .stg-row input{flex:1;accent-color:#A8742A}
@@ -134,9 +168,21 @@
         <div class="stg-stage"><div class="stg-busy"><span class="spinner"></span><div data-msg>Getting ready…</div><small data-sub></small></div></div>
         <div class="stg-ctl" hidden>
           <p class="stg-hint">Drag to move · pinch to resize</p>
-          <label class="stg-row"><span>Size</span><input type="range" min="30" max="100" value="74" data-size></label>
-          <label class="stg-row"><span>Brightness</span><input type="range" min="-30" max="40" value="0" data-bright></label>
-          <label class="stg-row"><span>Warmth</span><input type="range" min="-40" max="40" value="0" data-warm></label>
+          <div class="stg-tabs"><button type="button" data-tab="plate" aria-pressed="true">Plate</button><button type="button" data-tab="shadow" aria-pressed="false">Shadow</button></div>
+          <div class="stg-pane" data-pane="plate">
+            <label class="stg-row"><span>Size</span><input type="range" min="30" max="100" value="74" data-k="size"></label>
+            <label class="stg-row"><span>Brightness</span><input type="range" min="-30" max="40" value="0" data-k="bright"></label>
+            <label class="stg-row"><span>Warmth</span><input type="range" min="-40" max="40" value="8" data-k="warm"></label>
+            <label class="stg-row"><span>Contrast</span><input type="range" min="-30" max="30" value="-6" data-k="contrast"></label>
+            <label class="stg-row"><span>Light side</span><input type="range" min="-100" max="100" value="35" data-k="side"></label>
+            <label class="stg-row"><span>Edge</span><input type="range" min="0" max="3" step="1" value="1" data-k="edge"></label>
+          </div>
+          <div class="stg-pane" data-pane="shadow" hidden>
+            <label class="stg-row"><span>Strength</span><input type="range" min="0" max="100" value="70" data-k="shStrength"></label>
+            <label class="stg-row"><span>Length</span><input type="range" min="0" max="100" value="40" data-k="shLength"></label>
+            <label class="stg-row"><span>Direction</span><input type="range" min="-100" max="100" value="40" data-k="shDir"></label>
+            <label class="stg-row"><span>Softness</span><input type="range" min="0" max="100" value="45" data-k="shSoft"></label>
+          </div>
         </div>
         <div class="stg-btns" hidden><button data-x>Cancel</button><button class="go" data-use>Use this photo</button></div>`;
       document.body.appendChild(wrap);
@@ -165,32 +211,68 @@
       const cv = canvas(OUT_W, OUT_H), ctx = cv.getContext("2d");
       $(".stg-stage").innerHTML = ""; $(".stg-stage").appendChild(cv);
       $(".stg-ctl").hidden = false; $(".stg-btns").hidden = false;
-      const st = { size: 0.74, cx: OUT_W / 2, bottom: OUT_H * 0.8, bright: 0, warm: 0 };
-      let look = plate;
-      const fit = () => { // keep tall plates from running off the top
-        const h = plate.height * (OUT_W * st.size) / plate.width;
-        if (h > OUT_H * 0.7) st.size = (OUT_H * 0.7) * plate.width / plate.height / OUT_W;
-      };
-      fit(); $("[data-size]").value = Math.round(st.size * 100);
+      // starting values match the background: warm light from the window on the left
+      const st = { size: 0.74, cx: OUT_W / 2, bottom: OUT_H * 0.8, bright: 0, warm: 8, contrast: -6, side: 35, edge: 1,
+        shStrength: 70, shLength: 40, shDir: 40, shSoft: 45 };
+      const fit = () => { const h = plate.height * (OUT_W * st.size) / plate.width; if (h > OUT_H * 0.7) st.size = (OUT_H * 0.7) * plate.width / plate.height / OUT_W; };
+      fit(); $('[data-k="size"]').value = Math.round(st.size * 100);
+      let edged = eroded(plate, st.edge), look = adjusted(edged, st), sil = silhouette(edged), feet = feetOf(sil);
+      const tmp = canvas(OUT_W, OUT_H), tx = tmp.getContext("2d");
       function draw() {
         const w = OUT_W * st.size, h = plate.height * w / plate.width, x = st.cx - w / 2, y = st.bottom - h;
+        const k = st.shStrength / 100, soft = st.shSoft / 100;
+        ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
         ctx.drawImage(bgImg, 0, 0, OUT_W, OUT_H);
-        // soft drop shadow behind, plus a tighter contact shadow at the base
-        const sh = softShadow(plate, w, h, 22);
-        ctx.save(); ctx.globalAlpha = 0.28; ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(sh, x + w * 0.02, y + h * 0.035, w, h); ctx.restore();
-        const g = ctx.createRadialGradient(st.cx, st.bottom, 0, st.cx, st.bottom, w * 0.5);
-        g.addColorStop(0, "rgba(58,44,34,.32)"); g.addColorStop(1, "rgba(58,44,34,0)");
-        ctx.save(); ctx.translate(st.cx, st.bottom); ctx.scale(1, 0.09); ctx.translate(-st.cx, -st.bottom);
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(st.cx, st.bottom, w * 0.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        ctx.imageSmoothingQuality = "high";
+        // 1) cast shadow: the plate's outline laid flat on the linen, fading with distance
+        if (k > 0 && st.shLength > 0) {
+          const len = h * (0.08 + st.shLength / 100 * 0.55), skew = (st.shDir / 100) * 1.1;
+          const bl = blurred(sil, w, h, 4 + soft * 20);
+          tx.setTransform(1, 0, 0, 1, 0, 0); tx.clearRect(0, 0, OUT_W, OUT_H); tx.globalCompositeOperation = "source-over";
+          tx.setTransform(1, 0, skew * (len / h), len / h, x - skew * len * 0 , st.bottom); // shear so the top of the plate lands farthest away
+          tx.scale(1, -1); tx.translate(0, -h);
+          tx.drawImage(bl.c, -bl.pad, -bl.pad, w + 2 * bl.pad, h + 2 * bl.pad);
+          tx.setTransform(1, 0, 0, 1, 0, 0);
+          // fade: dark at the base, gone at the far end
+          tx.globalCompositeOperation = "destination-in";
+          const g = tx.createLinearGradient(0, st.bottom, 0, st.bottom + len * 1.1);
+          g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+          tx.fillStyle = g; tx.fillRect(0, 0, OUT_W, OUT_H);
+          ctx.globalCompositeOperation = "multiply"; ctx.globalAlpha = 0.8 * k; ctx.drawImage(tmp, 0, 0); ctx.globalAlpha = 1;
+        }
+        // 2) ambient shadow: a soft pool under the whole piece
+        if (k > 0) {
+          const g = ctx.createRadialGradient(st.cx, st.bottom, 0, st.cx, st.bottom, w * 0.55);
+          g.addColorStop(0, `rgba(46,34,25,${0.38 * k})`); g.addColorStop(1, "rgba(46,34,25,0)");
+          ctx.save(); ctx.globalCompositeOperation = "multiply"; ctx.translate(st.cx, st.bottom); ctx.scale(1, 0.12); ctx.translate(-st.cx, -st.bottom);
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(st.cx, st.bottom, w * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        }
+        // 3) contact shadow: tight and dark exactly where the feet touch the linen
+        if (k > 0) {
+          const fh = feet.height * w / feet.width, bl = blurred(feet, w, fh, 3 + soft * 6);
+          ctx.globalCompositeOperation = "multiply";
+          ctx.globalAlpha = Math.min(1, 1.1 * k); ctx.drawImage(bl.c, x - bl.pad, st.bottom - fh * 0.55 - bl.pad, w + 2 * bl.pad, fh * 0.9 + 2 * bl.pad);
+          ctx.globalAlpha = 1;
+        }
+        // 4) the plate itself
+        ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
         ctx.drawImage(look, x, y, w, h);
       }
       draw();
       let tone = 0;
-      const retone = () => { cancelAnimationFrame(tone); tone = requestAnimationFrame(() => { look = adjusted(plate, st.bright, st.warm); draw(); }); };
-      $("[data-size]").addEventListener("input", (e) => { st.size = e.target.value / 100; draw(); });
-      $("[data-bright]").addEventListener("input", (e) => { st.bright = Number(e.target.value); retone(); });
-      $("[data-warm]").addEventListener("input", (e) => { st.warm = Number(e.target.value); retone(); });
+      const retone = (edgeChanged) => { cancelAnimationFrame(tone); tone = requestAnimationFrame(() => {
+        if (edgeChanged) { edged = eroded(plate, st.edge); sil = silhouette(edged); feet = feetOf(sil); }
+        look = adjusted(edged, st); draw(); }); };
+      wrap.querySelectorAll("[data-k]").forEach((el) => el.addEventListener("input", () => {
+        const key = el.dataset.k, v = Number(el.value);
+        if (key === "size") { st.size = v / 100; draw(); return; }
+        st[key] = v;
+        if (key.startsWith("sh")) draw(); else retone(key === "edge");
+      }));
+      wrap.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
+        wrap.querySelectorAll("[data-tab]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+        wrap.querySelectorAll("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.tab; });
+      }));
 
       // drag + pinch
       const pts = new Map(); let start = null;
@@ -209,7 +291,7 @@
         st.cx = start.cx + (mx - start.mx) * k; st.bottom = start.bottom + (my - start.my) * k;
         if (p.length > 1 && start.dist) {
           st.size = Math.max(0.3, Math.min(1, start.size * Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) / start.dist));
-          $("[data-size]").value = Math.round(st.size * 100);
+          $('[data-k="size"]').value = Math.round(st.size * 100);
         }
         draw();
       });
