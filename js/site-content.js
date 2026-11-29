@@ -139,6 +139,14 @@
     if (banner) {
       if (s.banner_text) { banner.textContent = s.banner_text; banner.hidden = false; }
       else banner.hidden = true;
+      // the banner sits above the menu bar: push the menu and page down by its height
+      var fitBanner = function () {
+        var h = banner.hidden ? 0 : banner.offsetHeight;
+        document.documentElement.style.setProperty("--banner-h", h + "px");
+        var nav = document.querySelector("nav");
+        if (nav) document.documentElement.style.setProperty("--menu-top", nav.offsetHeight + "px");
+      };
+      fitBanner(); window.addEventListener("resize", fitBanner);
     }
     if (s.lead_time && $("leadTime")) $("leadTime").textContent = s.lead_time;
     var hero = safeImg(s.hero_image_url);

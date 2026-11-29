@@ -65,7 +65,7 @@
         /* Navigation */
         nav {
             position: fixed;
-            top: 0;
+            top: var(--banner-h, 0px);
             width: 100%;
             background: rgba(248, 246, 243, 0.95);
             backdrop-filter: blur(10px);
@@ -195,7 +195,7 @@
 
         /* Hero Section */
         .hero {
-            margin-top: 90px;
+            margin-top: calc(90px + var(--banner-h, 0px));
             min-height: auto;
             display: flex;
             align-items: center;
@@ -493,7 +493,8 @@
             padding: 0.6rem 1rem;
             font-size: 0.85rem;
             letter-spacing: 1px;
-            position: relative;
+            position: fixed;
+            top: 0; left: 0; right: 0;
             z-index: 1001;
         }
 
@@ -1041,7 +1042,7 @@
             nav ul {
                 display: none;
                 position: fixed;
-                top: 80px;
+                top: var(--menu-top, 80px); /* measured from the menu bar itself (it is the containing block) */
                 left: 0;
                 right: 0;
                 background: var(--cream);
@@ -1285,6 +1286,7 @@
         /* Smooth Scroll */
         html {
             scroll-behavior: smooth;
+            scroll-padding-top: calc(80px + var(--banner-h, 0px));
         }
     </style>
     <!-- live:jsonld -->
