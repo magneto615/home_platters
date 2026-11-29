@@ -3,6 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+  // Installed on the home screen: no zooming (pinch or double-tap), like a normal app.
+  // In a regular browser tab zooming still works.
+  (function () {
+    var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+    if (!standalone) return;
+    document.querySelector('meta[name="viewport"]').setAttribute("content",
+      "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover");
+    document.documentElement.classList.add("no-zoom");
+    var stop = function (e) { e.preventDefault(); };
+    ["gesturestart", "gesturechange", "gestureend"].forEach(function (t) { document.addEventListener(t, stop, { passive: false }); });
+    document.addEventListener("touchmove", function (e) {
+      if (e.touches.length > 1 && !e.target.closest(".stg-stage")) e.preventDefault(); // the photo editor uses its own pinch
+    }, { passive: false });
+  })();
+</script>
 <meta name="robots" content="noindex, nofollow">
 <title>Platter Orders</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -212,8 +228,10 @@
     letter-spacing: .08em; text-transform: uppercase; font-size: 13px; background: var(--ink); color: var(--cream);
     cursor: pointer; }
   .btn:disabled { opacity: .5; }
+  html.no-zoom, html.no-zoom body { touch-action: pan-x pan-y; }
+  html.no-zoom button, html.no-zoom a, html.no-zoom input, html.no-zoom select, html.no-zoom textarea { touch-action: manipulation; }
   .fab { position: fixed; right: 20px; bottom: calc(var(--safe-b) + 76px); width: 56px; height: 56px; border-radius: 28px;
-    border: 0; background: var(--ink); box-shadow: 0 6px 20px rgba(0,0,0,.18); display: grid; place-items: center; cursor: pointer; }
+    border: 0; background: var(--ink); box-shadow: 0 6px 20px rgba(0,0,0,.18); display: grid; place-items: center; cursor: pointer; z-index: 8; }
   .fab svg { width: 26px; height: 26px; stroke: var(--cream); stroke-width: 2; fill: none; stroke-linecap: round; }
   .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: flex-end; }
   .sheet { background: var(--cream); width: 100%; max-width: 720px; margin: 0 auto; border-radius: 20px 20px 0 0;
