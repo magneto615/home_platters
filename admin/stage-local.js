@@ -182,6 +182,7 @@
             <label class="stg-row"><span>Length</span><input type="range" min="0" max="100" value="40" data-k="shLength"></label>
             <label class="stg-row"><span>Direction</span><input type="range" min="-100" max="100" value="40" data-k="shDir"></label>
             <label class="stg-row"><span>Softness</span><input type="range" min="0" max="100" value="45" data-k="shSoft"></label>
+            <label class="stg-row"><span>Ripple</span><input type="range" min="0" max="100" value="60" data-k="shRipple"></label>
           </div>
         </div>
         <div class="stg-btns" hidden><button data-x>Cancel</button><button class="go" data-use>Use this photo</button></div>`;
@@ -213,47 +214,84 @@
       $(".stg-ctl").hidden = false; $(".stg-btns").hidden = false;
       // starting values match the background: warm light from the window on the left
       const st = { size: 0.74, cx: OUT_W / 2, bottom: OUT_H * 0.8, bright: 0, warm: 8, contrast: -6, side: 35, edge: 1,
-        shStrength: 70, shLength: 40, shDir: 40, shSoft: 45 };
+        shStrength: 70, shLength: 40, shDir: 40, shSoft: 45, shRipple: 60 };
       const fit = () => { const h = plate.height * (OUT_W * st.size) / plate.width; if (h > OUT_H * 0.7) st.size = (OUT_H * 0.7) * plate.width / plate.height / OUT_W; };
       fit(); $('[data-k="size"]').value = Math.round(st.size * 100);
       let edged = eroded(plate, st.edge), look = adjusted(edged, st), sil = silhouette(edged), feet = feetOf(sil);
       const tmp = canvas(OUT_W, OUT_H), tx = tmp.getContext("2d");
+      const layer = canvas(OUT_W, OUT_H), lx = layer.getContext("2d");
+      // Fold map of the linen: brightness minus its blurred version = ridges (+) and dips (-).
+      const folds = (() => {
+        const g = canvas(OUT_W, OUT_H), gx = g.getContext("2d"); gx.drawImage(bgImg, 0, 0, OUT_W, OUT_H);
+        const fine = gx.getImageData(0, 0, OUT_W, OUT_H).data;
+        const sm = canvas(OUT_W / 48, OUT_H / 48), sx = sm.getContext("2d"); sx.imageSmoothingQuality = "high"; sx.drawImage(bgImg, 0, 0, sm.width, sm.height);
+        gx.imageSmoothingQuality = "high"; gx.drawImage(sm, 0, 0, OUT_W, OUT_H);
+        const coarse = gx.getImageData(0, 0, OUT_W, OUT_H).data;
+        // light blur of the fine image so linen weave texture doesn't count as a fold
+        const med = canvas(OUT_W / 10, OUT_H / 10), mx = med.getContext("2d"); mx.imageSmoothingQuality = "high"; mx.drawImage(bgImg, 0, 0, med.width, med.height);
+        gx.drawImage(med, 0, 0, OUT_W, OUT_H); const mid = gx.getImageData(0, 0, OUT_W, OUT_H).data;
+        const f = new Float32Array(OUT_W * OUT_H);
+        for (let i = 0; i < f.length; i++) {
+          const l = (mid[i * 4] * 0.3 + mid[i * 4 + 1] * 0.59 + mid[i * 4 + 2] * 0.11), c = (coarse[i * 4] * 0.3 + coarse[i * 4 + 1] * 0.59 + coarse[i * 4 + 2] * 0.11);
+          f[i] = Math.max(-1, Math.min(1, (l - c) / 22));
+        }
+        return f;
+      })();
+      function ripple(amount, bx0, by0, bx1, by1) { // bend the shadow along the folds, darker in dips, lighter on ridges
+        if (!amount) return;
+        const X0 = Math.max(0, Math.floor(bx0)), Y0 = Math.max(0, Math.floor(by0)), X1 = Math.min(OUT_W, Math.ceil(bx1)), Y1 = Math.min(OUT_H, Math.ceil(by1));
+        const W = X1 - X0, H = Y1 - Y0; if (W <= 0 || H <= 0) return;
+        const id = lx.getImageData(X0, Y0, W, H), src = id.data, out = new Uint8ClampedArray(src.length);
+        const amp = 26 * amount, shade = 0.9 * amount;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const fv = folds[(y + Y0) * OUT_W + x + X0];
+          const fy = Math.max(0, Math.min(H - 1.001, y - fv * amp)), y0 = fy | 0, t = fy - y0;
+          const j0 = (y0 * W + x) * 4, j1 = j0 + W * 4, a = src[j0 + 3] * (1 - t) + src[j1 + 3] * t; if (a < 1) continue;
+          const j = t < 0.5 ? j0 : j1, o = (y * W + x) * 4; out[o] = src[j]; out[o + 1] = src[j + 1]; out[o + 2] = src[j + 2];
+          out[o + 3] = a * Math.max(0.15, 1 - fv * shade);
+        }
+        id.data.set(out); lx.putImageData(id, X0, Y0);
+      }
       function draw() {
         const w = OUT_W * st.size, h = plate.height * w / plate.width, x = st.cx - w / 2, y = st.bottom - h;
         const k = st.shStrength / 100, soft = st.shSoft / 100;
         ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
         ctx.drawImage(bgImg, 0, 0, OUT_W, OUT_H);
         ctx.imageSmoothingQuality = "high";
+        lx.setTransform(1, 0, 0, 1, 0, 0); lx.globalCompositeOperation = "source-over"; lx.globalAlpha = 1; lx.clearRect(0, 0, OUT_W, OUT_H);
         // 1) cast shadow: the plate's outline laid flat on the linen, fading with distance
         if (k > 0 && st.shLength > 0) {
           const len = h * (0.08 + st.shLength / 100 * 0.55), skew = (st.shDir / 100) * 1.1;
           const bl = blurred(sil, w, h, 4 + soft * 20);
           tx.setTransform(1, 0, 0, 1, 0, 0); tx.clearRect(0, 0, OUT_W, OUT_H); tx.globalCompositeOperation = "source-over";
-          tx.setTransform(1, 0, skew * (len / h), len / h, x - skew * len * 0 , st.bottom); // shear so the top of the plate lands farthest away
+          tx.setTransform(1, 0, skew * (len / h), len / h, x, st.bottom); // shear so the top of the plate lands farthest away
           tx.scale(1, -1); tx.translate(0, -h);
           tx.drawImage(bl.c, -bl.pad, -bl.pad, w + 2 * bl.pad, h + 2 * bl.pad);
           tx.setTransform(1, 0, 0, 1, 0, 0);
-          // fade: dark at the base, gone at the far end
-          tx.globalCompositeOperation = "destination-in";
+          tx.globalCompositeOperation = "destination-in"; // fade: dark at the base, gone at the far end
           const g = tx.createLinearGradient(0, st.bottom, 0, st.bottom + len * 1.1);
           g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
           tx.fillStyle = g; tx.fillRect(0, 0, OUT_W, OUT_H);
-          ctx.globalCompositeOperation = "multiply"; ctx.globalAlpha = 0.8 * k; ctx.drawImage(tmp, 0, 0); ctx.globalAlpha = 1;
+          lx.globalAlpha = 0.8 * k; lx.drawImage(tmp, 0, 0); lx.globalAlpha = 1;
         }
         // 2) ambient shadow: a soft pool under the whole piece
         if (k > 0) {
-          const g = ctx.createRadialGradient(st.cx, st.bottom, 0, st.cx, st.bottom, w * 0.55);
+          const g = lx.createRadialGradient(st.cx, st.bottom, 0, st.cx, st.bottom, w * 0.55);
           g.addColorStop(0, `rgba(46,34,25,${0.38 * k})`); g.addColorStop(1, "rgba(46,34,25,0)");
-          ctx.save(); ctx.globalCompositeOperation = "multiply"; ctx.translate(st.cx, st.bottom); ctx.scale(1, 0.12); ctx.translate(-st.cx, -st.bottom);
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(st.cx, st.bottom, w * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          lx.save(); lx.translate(st.cx, st.bottom); lx.scale(1, 0.12); lx.translate(-st.cx, -st.bottom);
+          lx.fillStyle = g; lx.beginPath(); lx.arc(st.cx, st.bottom, w * 0.55, 0, Math.PI * 2); lx.fill(); lx.restore();
         }
-        // 3) contact shadow: tight and dark exactly where the feet touch the linen
+        // 3) contact shadow: tight and dark exactly where the feet touch the linen (not rippled: it sits right under the feet)
+        if (k > 0) {
+          const len = h * (0.08 + st.shLength / 100 * 0.55), sk = (st.shDir / 100) * 1.1 * len, m = 60;
+          ripple(st.shRipple / 100, Math.min(x, x + sk) - w * 0.1 - m, st.bottom - h * 0.1 - m, Math.max(x + w, x + w + sk) + w * 0.1 + m, st.bottom + len * 1.15 + m);
+        }
         if (k > 0) {
           const fh = feet.height * w / feet.width, bl = blurred(feet, w, fh, 3 + soft * 6);
-          ctx.globalCompositeOperation = "multiply";
-          ctx.globalAlpha = Math.min(1, 1.1 * k); ctx.drawImage(bl.c, x - bl.pad, st.bottom - fh * 0.55 - bl.pad, w + 2 * bl.pad, fh * 0.9 + 2 * bl.pad);
-          ctx.globalAlpha = 1;
+          lx.globalAlpha = Math.min(1, 1.1 * k); lx.drawImage(bl.c, x - bl.pad, st.bottom - fh * 0.55 - bl.pad, w + 2 * bl.pad, fh * 0.9 + 2 * bl.pad);
+          lx.globalAlpha = 1;
         }
+        ctx.globalCompositeOperation = "multiply"; ctx.drawImage(layer, 0, 0);
         // 4) the plate itself
         ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
         ctx.drawImage(look, x, y, w, h);
