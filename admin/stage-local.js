@@ -184,7 +184,6 @@
           <div class="stg-pane" data-pane="shadow" hidden>
             <label class="stg-row"><span>Strength</span><input type="range" min="0" max="100" value="70" data-k="shStrength"></label>
             <label class="stg-row"><span>Length</span><input type="range" min="-100" max="100" value="40" data-k="shLength"></label>
-            <p class="stg-hint" style="margin-top:-2px">Left: shadow behind · middle: under the plate · right: in front</p>
             <label class="stg-row"><span>Direction</span><input type="range" min="-100" max="100" value="40" data-k="shDir"></label>
             <label class="stg-row"><span>Softness</span><input type="range" min="0" max="100" value="45" data-k="shSoft"></label>
             <label class="stg-row"><span>Ripple</span><input type="range" min="0" max="100" value="60" data-k="shRipple"></label>
@@ -280,7 +279,7 @@
         // 1) cast shadow: the plate's outline laid flat on the linen, fading with distance
         const dirY = st.shLength < 0 ? -1 : 1, len = h * Math.abs(st.shLength) / 100 * 0.63, skew = (st.shDir / 100) * 1.1;
         if (k > 0 && len > 2) {
-          const bl = blurred(sil, w, h, 4 + soft * 20);
+          const bl = blurred(sil, w, h, 4 + 12.4 * soft + 37.6 * soft ** 3);
           tx.setTransform(1, 0, 0, 1, 0, 0); tx.clearRect(0, 0, OUT_W, OUT_H); tx.globalCompositeOperation = "source-over";
           tx.setTransform(1, 0, skew * (len / h), dirY * len / h, x, st.bottom); // top of the plate lands farthest away (in front, or behind when dirY = -1)
           tx.scale(1, -1); tx.translate(0, -h);
@@ -305,7 +304,7 @@
           ripple(st.shRipple / 100, Math.min(x, x + sk) - w * 0.1 - m, Math.min(st.bottom - h * 0.1, far) - m, Math.max(x + w, x + w + sk) + w * 0.1 + m, Math.max(st.bottom, far) + m);
         }
         if (k > 0) {
-          const fh = feet.height * w / feet.width, bl = blurred(feet, w, fh, 3 + soft * 6);
+          const fh = feet.height * w / feet.width, bl = blurred(feet, w, fh, 3 + 4.5 * soft + 13.5 * soft ** 3);
           lx.globalAlpha = Math.min(1, 1.1 * k); lx.drawImage(bl.c, x - bl.pad, st.bottom - fh * 0.55 - bl.pad, w + 2 * bl.pad, fh * 0.9 + 2 * bl.pad);
           lx.globalAlpha = 1;
         }
