@@ -1,6 +1,6 @@
 // Network-first: always try for the latest version, fall back to the
 // cached app shell when offline. Data requests are never cached.
-const CACHE = "hpp-admin-v37";
+const CACHE = "hpp-admin-v38";
 const SHELL = ["/admin/", "/admin/config.js", "/admin/site-admin.js", "/admin/push.js", "/admin/stats-admin.js", "/admin/stage-local.js", "/admin/gift-cert.js", "/admin/vendor/supabase-2.45.4/supabase.js",
   "/admin/manifest.webmanifest", "/images/apple-touch-icon.png?v=3"];
 
@@ -21,17 +21,22 @@ self.addEventListener("fetch", (e) => {
   if (/\.(onnx|wasm)$/.test(url.pathname) || url.pathname.startsWith("/admin/vendor/ort")) return;
   // cache: "no-cache" = always ask the server if there's a newer version
   // (GitHub Pages otherwise lets browsers reuse files for 10 minutes)
-  e.respondWith(
-    fetch(e.request, { cache: "no-cache" })
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }))
-  );
+  // If the server is slow or unreachable, open from the saved copy after a few seconds
+  // instead of showing Safari's "server stopped responding" page.
+  const net = fetch(e.request, { cache: "no-cache" }).then((res) => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+    return res;
+  });
+  const saved = () => caches.match(e.request, { ignoreSearch: true })
+    .then((hit) => hit || (e.request.mode === "navigate" ? caches.match("/admin/") : undefined));
+  const wait = e.request.mode === "navigate" ? 4000 : 6000;
+  e.respondWith(new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (r) => { if (!done && r) { done = true; resolve(r); } };
+    const timer = setTimeout(() => saved().then(finish), wait);
+    net.then((r) => { clearTimeout(timer); finish(r); })
+      .catch(() => { clearTimeout(timer); saved().then((r) => r ? finish(r) : (!done && reject(new Error("offline")))); });
+  }));
 });
 
 // ---------- push notifications ----------
