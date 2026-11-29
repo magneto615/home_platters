@@ -86,6 +86,8 @@ function build({ products, addons, gallery, settings }) {
       `${priceList}.${stands ? ` A ${stands} can be added.` : ""} Prices are for the hand-painted platter; shipping is extra.`],
     ["Do you ship nationwide?",
       "Yes, we ship across the US with USPS Priority Mail. Use the shipping estimator in the Pricing section to see the cost to your ZIP code."],
+    ["Do you offer local pickup or delivery?",
+      "Yes. If you're in or near Bergen County, NJ, you can pick up your platter or have it hand-delivered instead of shipping. Just mention it in your inquiry and we'll arrange a time."],
     ["Is the platter food-safe?",
       "No. The platters are decorative only: hand wash gently with mild soap and warm water, and don't put them in the dishwasher or microwave."],
     ["What occasions is it good for?",
