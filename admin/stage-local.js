@@ -320,6 +320,7 @@
         look = adjusted(edged, st); draw(); }); };
       wrap.querySelectorAll("[data-k]").forEach((el) => el.addEventListener("input", () => {
         const key = el.dataset.k, v = Number(el.value);
+        const sb = $("[data-save]"); if (sb && !sb.disabled) sb.textContent = "Save these settings for next time";
         if (key === "size") { st.size = v / 100; draw(); return; }
         st[key] = v;
         if (key.startsWith("sh")) draw(); else retone(key === "edge");
