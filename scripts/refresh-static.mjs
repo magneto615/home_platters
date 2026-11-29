@@ -54,8 +54,7 @@ function build({ products, addons, gallery, settings }) {
 
   const opt = (value, label, disabled) => `                            <option value="${esc(value)}"${disabled ? " disabled" : ""}>${esc(label)}</option>`;
   out["platter-options"] = "\n" + ['                            <option value="" disabled selected>Select a platter size</option>',
-    ...products.flatMap((p) => (p.options?.length ? p.options : [p.name]).map((o) => opt(o, o + (p.sold_out ? " (sold out)" : ""), p.sold_out))),
-    opt("Gift certificate", "Gift certificate")].join("\n") + "\n                        ";
+    ...products.flatMap((p) => (p.options?.length ? p.options : [p.name]).map((o) => opt(o, o + (p.sold_out ? " (sold out)" : ""), p.sold_out)))].join("\n") + "\n                        ";
   out["stand-options"] = "\n" + ['                            <option value="" disabled selected>Select a stand option</option>',
     ...addons.map((a) => opt(a.name, a.name + (a.price != null ? ` (+${money(a.price)})` : "") + (a.sold_out ? " (sold out)" : ""), a.sold_out)),
     '                            <option value="none">None</option>'].join("\n") + "\n                        ";
@@ -92,8 +91,6 @@ function build({ products, addons, gallery, settings }) {
       "No. The platters are decorative only: hand wash gently with mild soap and warm water, and don't put them in the dishwasher or microwave."],
     ["What occasions is it good for?",
       "Housewarmings, new homeowners, weddings, anniversaries, realtor closing gifts, or any milestone tied to a special home."],
-    ["Do you offer gift certificates?",
-      "Yes. Choose \"Gift certificate\" as the platter option on the inquiry form and you'll receive a printable certificate to give. The recipient emails a photo of their home whenever they're ready, so it works for surprises and last-minute gifts."],
   ];
   out.faq = "\n" + faq.map(([q, a]) => `            <details>
                 <summary>${esc(q)}</summary>

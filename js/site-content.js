@@ -67,10 +67,7 @@
             esc(o) + (p.sold_out ? " (sold out)" : "") + "</option>";
         });
       });
-      html += '<option value="Gift certificate">Gift certificate</option>';
-      var keep = sel.value;
       sel.innerHTML = html;
-      if (keep === "Gift certificate") sel.value = keep;
     }
 
     // Shipping estimator

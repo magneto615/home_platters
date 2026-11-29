@@ -803,7 +803,7 @@
     });
   }
 
-  // ---------- files attached to the next reply (e.g. a gift certificate) ----------
+  // ---------- files attached to the next reply ----------
   let replyFiles = []; // [{ blob, filename }]
   function renderReplyFiles() {
     const box = $("reply-files"); if (!box) return;
@@ -816,19 +816,6 @@
     if (!r.review_requested_at) return "⭐ Ask for a review";
     const d = new Date(r.review_requested_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     return `⭐ Review requested ${esc(d)} <small>· send again</small>`;
-  }
-
-  // ---------- gift certificate: details from the website form's message ----------
-  function giftDetails(r) {
-    const msg = r.message || "", line = (k) => (msg.match(new RegExp("^" + k + ":\\s*(.+)$", "mi")) || [])[1] || "";
-    const stand = r.stand && r.stand !== "none" ? " with stand" : "";
-    return {
-      recipient: line("For"), from: (r.name || "").trim().split(/\s+/)[0] || "",
-      includes: r.platter && !/gift certificate/i.test(r.platter) ? platterLabel(r.platter) + stand : "",
-      message: line("Gift message").replace(/^[“"]|[”"]$/g, ""),
-      code: "HPP-" + String(r.id).replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase(),
-      canEmail: !!r.email,
-    };
   }
 
   async function loadThread(inquiryId) {
@@ -880,23 +867,6 @@
         toast("Review request sent");
       } catch (err) { toast(err.message || "Couldn't send. Try again."); }
       finally { rv.disabled = false; rv.innerHTML = reviewLabel(r); }
-      return;
-    }
-
-    if (e.target.closest("[data-gift]")) {
-      const r = rows.find((x) => x.id === route()); if (!r || !window.HPP_GIFT) return;
-      const res = await window.HPP_GIFT.open(giftDetails(r));
-      if (!res) return;
-      if (res.action === "saved") { toast("Certificate saved"); return; }
-      replyFiles.push({ blob: res.blob, filename: res.filename }); renderReplyFiles();
-      const ta = $("reply-text");
-      if (ta && !ta.value.trim()) {
-        const first = (r.name || "").trim().split(/\s+/)[0] || "there", who = giftDetails(r).recipient;
-        ta.value = `Hi ${first},\n\nHere's your gift certificate${who ? " for " + who : ""}! You can print it or forward this email. When they're ready, they just email a photo of their home to order@homepaintedplatters.com and I'll take it from there.\n\nThank you so much,\nEleni`;
-        ta.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      $("reply-text")?.scrollIntoView({ behavior: "smooth", block: "center" });
-      toast(ta ? "Attached to your reply. Check it and tap Send" : "Connect Gmail to email it");
       return;
     }
 
@@ -1127,7 +1097,6 @@
     const idx = flow.findIndex((s) => s.id === r.status);
     const photos = (Array.isArray(r.photos) ? r.photos : [])
       .filter((u) => typeof u === "string" && (u.startsWith("storage:") || safeUrl(u)));
-    const isGift = /^Gift certificate\b/i.test(r.message || "");
     const canReview = r.status === "delivered" && !!r.email;
     if (!sameOrder) replyFiles = [];
 
@@ -1163,10 +1132,7 @@
             ? `<a data-photo="${esc(u.slice(8))}" target="_blank" rel="noopener"><img alt="Customer photo" loading="lazy"></a>`
             : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div></div>` : ""}
 
-        ${isGift || canReview ? `<div class="tools">
-          ${isGift ? `<button class="tool-btn" data-gift>🎁 Make gift certificate</button>` : ""}
-          ${canReview ? `<button class="tool-btn" data-review>${reviewLabel(r)}</button>` : ""}
-        </div>` : ""}
+        ${canReview ? `<div class="tools"><button class="tool-btn" data-review>${reviewLabel(r)}</button></div>` : ""}
 
         ${r.email ? `<div class="section-title">Emails</div><div id="email-thread" data-inquiry="${esc(r.id)}"><div class="mail-loading"><span class="spin"></span>Loading emails…</div></div>` : ""}
 
@@ -1398,7 +1364,6 @@
 </script>
 <script src="/admin/site-admin.js"></script>
 <script src="/admin/stage-local.js"></script>
-<script src="/admin/gift-cert.js"></script>
 <script src="/admin/push.js"></script>
 <script src="/admin/stats-admin.js"></script>
 </body>
