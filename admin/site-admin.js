@@ -318,6 +318,10 @@ Eleni`;
           <div class="srow-name">Announcement, lead time &amp; main photo</div>
           <div class="srow-sub">${s.banner_text ? "Banner: " + esc(s.banner_text) : "No banner"} · ${esc(s.lead_time || "")}</div>
         </div></div>
+        <div class="srow"><div class="srow-main" data-sketch-tool>
+          <div class="srow-name">Make a sketch</div>
+          <div class="srow-sub">Turn a house photo into a black-and-white line sketch</div>
+        </div></div>
         <div class="srow"><div class="srow-main" data-goto="#/stats">
           <div class="srow-name">Stats</div>
           <div class="srow-sub">Visitors, where they came from, and tracked links</div>
@@ -646,6 +650,7 @@ Eleni`;
     const t = e.target;
     if (t.closest("[data-team]")) { location.hash = "#/site/team"; return; }
     const go = t.closest("[data-goto]"); if (go) { location.hash = go.dataset.goto; return; }
+    if (t.closest("[data-sketch-tool]")) { if (window.HPP_SKETCH) window.HPP_SKETCH.open([]); return; }
     if (t.closest("[data-gmail-connect]")) {
       try { const r = await api.gmail({ action: "connect_url" }); location.href = r.url; }
       catch (err) { toast(err.message); }
