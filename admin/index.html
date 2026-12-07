@@ -854,6 +854,20 @@
     const un = e.target.closest("[data-unattach]");
     if (un) { replyFiles.splice(Number(un.dataset.unattach), 1); renderReplyFiles(); return; }
 
+    if (e.target.closest("[data-sketch]")) {
+      const r = rows.find((x) => x.id === route()); if (!r || !window.HPP_SKETCH) return;
+      const list = (Array.isArray(r.photos) ? r.photos : []).filter((u) => typeof u === "string" && (u.startsWith("storage:") || safeUrl(u)));
+      window.HPP_SKETCH.open(list.map((u, i) => ({
+        label: `Photo ${i + 1}`,
+        load: async () => {
+          let url = u;
+          if (u.startsWith("storage:")) { const m = await api.photoUrls([u.slice(8)]); url = m[u.slice(8)]; }
+          const res = await fetch(url); if (!res.ok) throw new Error("photo"); return res.blob();
+        },
+      })));
+      return;
+    }
+
     const rv = e.target.closest("[data-review]");
     if (rv) {
       const r = rows.find((x) => x.id === route()); if (!r) return;
@@ -1130,7 +1144,8 @@
         ${photos.length ? `<div class="section-title">Photos (${photos.length})</div>
           <div class="section"><div class="photos">${photos.map((u) => u.startsWith("storage:")
             ? `<a data-photo="${esc(u.slice(8))}" target="_blank" rel="noopener"><img alt="Customer photo" loading="lazy"></a>`
-            : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div></div>` : ""}
+            : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div>
+          <button class="tool-btn" data-sketch style="margin:0 0 12px">✏️ Make a sketch</button></div>` : ""}
 
         ${canReview ? `<div class="tools"><button class="tool-btn" data-review>${reviewLabel(r)}</button></div>` : ""}
 
@@ -1364,6 +1379,7 @@
 </script>
 <script src="/admin/site-admin.js"></script>
 <script src="/admin/stage-local.js"></script>
+<script src="/admin/sketch-local.js"></script>
 <script src="/admin/push.js"></script>
 <script src="/admin/stats-admin.js"></script>
 </body>
