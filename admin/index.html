@@ -139,8 +139,18 @@
   .reply-box .row-end { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
   .reply-box .from { font-size: 11px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .reply-box .btn { width: auto; padding: 10px 18px; }
-  .mail-dot { display: inline-flex; vertical-align: -3px; margin-right: 6px; }
-  .mail-dot svg { width: 16px; height: 16px; stroke: var(--st-new); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .card.has-mail { background: #FFF6E5; box-shadow: inset 4px 0 0 var(--gold); }
+  .mail-tag { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; margin: 3px 0 4px; padding: 3px 9px 3px 7px; border-radius: 99px;
+    background: var(--gold); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; }
+  .mail-tag svg { width: 14px; height: 14px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .mail-banner { display: flex; align-items: center; gap: 10px; width: 100%; margin: 4px 0 10px; padding: 12px 14px; border: 0; border-radius: 14px;
+    background: var(--ink); color: #fff; font-size: 14px; text-align: left; }
+  .mail-banner .mb-icon svg { width: 20px; height: 20px; stroke: var(--gold); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+  .mail-banner .mb-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mail-banner .mb-go { color: var(--gold); font-weight: 600; flex: none; }
+  #nav-orders { position: relative; }
+  .nav-count { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+    background: #D92D20; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 
   /* swipe rows */
   .swipe { position: relative; margin: 8px 0; border-radius: 14px; overflow: hidden; background: var(--cream); }
@@ -303,7 +313,7 @@
   <main id="view"></main>
   <button class="fab" id="add" aria-label="Add order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <nav class="tabbar" aria-label="Sections">
-    <button data-go="#/" id="nav-orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders</button>
+    <button data-go="#/" id="nav-orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders<span class="nav-count" id="nav-count" hidden></span></button>
     <button data-go="#/site" id="nav-site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>Edit Website</button>
     <button data-go="#/view" id="nav-view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>View Website</button>
   </nav>
@@ -633,8 +643,10 @@
     }
   }
   function updateBadge() {
-    const n = rows.filter((r) => r.status === "new" && !r.is_read).length;
+    // orders needing attention: new & unopened, or with an unread customer email
+    const n = rows.filter((r) => r.status !== "archived" && ((r.status === "new" && !r.is_read) || r.email_unread)).length;
     try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch {}
+    const c = $("nav-count"); if (c) { c.hidden = !n; c.textContent = n > 99 ? "99+" : String(n); }
   }
 
   // ---------- routing ----------
@@ -740,7 +752,14 @@
       return;
     }
     const archivedTab = !q && tab === "archived";
-    $("view").innerHTML = list.map((r) => `
+    // banner for unread customer emails, whatever tab they're on
+    const mailRows = q ? [] : rows.filter((r) => r.email_unread && r.status !== "archived")
+      .sort((a, b) => String(b.last_email_at || "").localeCompare(String(a.last_email_at || "")));
+    const banner = mailRows.length ? `<button class="mail-banner" data-open-mail="${esc(mailRows[0].id)}">
+        <span class="mb-icon">${SW_ICON.read}</span>
+        <span class="mb-text">${mailRows.length === 1 ? `New email from <b>${esc(mailRows[0].name || mailRows[0].email || "a customer")}</b>`
+          : `<b>${mailRows.length} orders</b> have new emails`}</span><span class="mb-go">Open ›</span></button>` : "";
+    $("view").innerHTML = banner + list.map((r) => `
       <div class="swipe" data-id="${esc(r.id)}">
       <div class="swipe-actions" aria-hidden="true">
         ${r.status === "archived"
@@ -749,10 +768,11 @@
           : `<button class="act-read" data-swipe="read" tabindex="-1">${r.is_read ? SW_ICON.unread + "Unread" : SW_ICON.read + "Read"}</button>
              <button class="act-archive" data-swipe="archive" tabindex="-1">${SW_ICON.archive}Archive</button>`}
       </div>
-      <button class="card" data-id="${esc(r.id)}">
+      <button class="card ${r.email_unread ? "has-mail" : ""}" data-id="${esc(r.id)}">
         <span class="dot ${r.is_read ? "read" : ""}" aria-label="${r.is_read ? "" : "Unread"}"></span>
         <span class="card-body">
-          <span class="card-top"><span class="card-name">${r.email_unread ? `<span class="mail-dot" title="New email">${SW_ICON.read}</span>` : ""}${esc(r.name || r.email || "No name")}</span><span class="card-date">${esc(relDate(r.created_at))}</span></span>
+          <span class="card-top"><span class="card-name">${esc(r.name || r.email || "No name")}</span><span class="card-date">${esc(relDate(r.email_unread && r.last_email_at ? r.last_email_at : r.created_at))}</span></span>
+          ${r.email_unread ? `<span class="mail-tag">${SW_ICON.read}New email</span>` : ""}
           <span class="card-sub">${pill(r.status)}&nbsp; ${esc([platterLabel(r.platter), money(r.price)].filter(Boolean).join(" · "))}</span>
           ${r.message ? `<span class="card-msg">${esc(r.message)}</span>` : ""}
         </span>
@@ -883,7 +903,7 @@
       </div>`;
     renderReplyFiles();
     hydrateAttachments(box);
-    const r = rows.find((x) => String(x.id) === String(inquiryId)); if (r) { r.email_unread = false; }
+    const r = rows.find((x) => String(x.id) === String(inquiryId)); if (r) { r.email_unread = false; updateBadge(); }
   }
 
   $("view").addEventListener("click", async (e) => {
@@ -1124,6 +1144,7 @@
   }
 
   $("view").addEventListener("click", (e) => {
+    const mb = e.target.closest("[data-open-mail]"); if (mb) { location.hash = "#/o/" + encodeURIComponent(mb.dataset.openMail); return; }
     const c = e.target.closest(".card"); if (c) location.hash = "#/o/" + encodeURIComponent(c.dataset.id);
   });
 
@@ -1213,7 +1234,7 @@
       if ($("reply-text")) $("reply-text").value = oldReply;
       window.scrollTo(0, keepY);
     } else if (r.email) loadThread(r.id);
-    if (r.email_unread) { r.email_unread = false; }
+    if (r.email_unread) { r.email_unread = false; updateBadge(); }
   }
 
   // Photos uploaded through the website live in private storage: fetch short-lived links.

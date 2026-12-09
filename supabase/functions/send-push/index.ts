@@ -35,8 +35,11 @@ Deno.serve(async (req) => {
   const platter = PLATTERS[body.platter] ?? body.platter ?? "";
   const message = (body.message || "").toString().replace(/\s+/g, " ").slice(0, 120);
 
+  // app badge = orders needing attention: new & unopened, or with an unread customer email
   const { count } = await supabase.from("inquiries")
-    .select("id", { count: "exact", head: true }).eq("status", "new").eq("is_read", false);
+    .select("id", { count: "exact", head: true })
+    .neq("status", "archived")
+    .or("and(status.eq.new,is_read.eq.false),email_unread.eq.true");
 
   // body.custom: a ready-made notification (e.g. "New email from ...") from the gmail function
   const payload = JSON.stringify(body.custom ? {
