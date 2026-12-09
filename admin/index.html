@@ -140,8 +140,8 @@
   .reply-box .from { font-size: 11px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .reply-box .btn { width: auto; padding: 10px 18px; }
   .card.has-mail { background: #FFF6E5; box-shadow: inset 4px 0 0 var(--gold); }
-  .mail-tag { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; margin: 3px 0 4px; padding: 3px 9px 3px 7px; border-radius: 99px;
-    background: var(--gold); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; }
+  .mail-tag { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-right: auto; padding: 2px 8px 2px 6px; border-radius: 99px;
+    background: var(--gold); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; white-space: nowrap; }
   .mail-tag svg { width: 14px; height: 14px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .mail-banner { display: flex; align-items: center; gap: 10px; width: 100%; margin: 4px 0 10px; padding: 12px 14px; border: 0; border-radius: 14px;
     background: var(--ink); color: #fff; font-size: 14px; text-align: left; }
@@ -192,8 +192,8 @@
   .dot { width: 9px; height: 9px; border-radius: 5px; background: var(--st-new); margin-top: 7px; flex: none; }
   .dot.read { background: transparent; }
   .card-body { flex: 1; min-width: 0; }
-  .card-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-  .card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .card-date { color: var(--muted); font-size: 12px; white-space: nowrap; }
   .card-sub { color: var(--ink2); font-size: 13px; margin-top: 2px; }
   .card-msg { color: var(--muted); font-size: 13px; margin-top: 4px; display: -webkit-box;
@@ -772,8 +772,7 @@
       <button class="card ${r.email_unread ? "has-mail" : ""}" data-id="${esc(r.id)}">
         <span class="dot ${r.is_read ? "read" : ""}" aria-label="${r.is_read ? "" : "Unread"}"></span>
         <span class="card-body">
-          <span class="card-top"><span class="card-name">${esc(r.name || r.email || "No name")}</span><span class="card-date">${esc(relDate(r.email_unread && r.last_email_at ? r.last_email_at : r.created_at))}</span></span>
-          ${r.email_unread ? `<span class="mail-tag">${SW_ICON.read}New email</span>` : ""}
+          <span class="card-top"><span class="card-name">${esc(r.name || r.email || "No name")}</span>${r.email_unread ? `<span class="mail-tag">${SW_ICON.read}New email</span>` : ""}<span class="card-date">${esc(relDate(r.email_unread && r.last_email_at ? r.last_email_at : r.created_at))}</span></span>
           <span class="card-sub">${showPill ? pill(r.status) + "&nbsp; " : ""}${esc([platterLabel(r.platter), money(r.price)].filter(Boolean).join(" · "))}</span>
           ${r.message ? `<span class="card-msg">${esc(r.message)}</span>` : ""}
         </span>
