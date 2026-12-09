@@ -595,8 +595,8 @@ Deno.serve(async (req) => {
         const convo = await conversation(token, auth.email, inq.email.toLowerCase());
         const last = convo[convo.length - 1];
         const subject = last ? (/^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject || "Your Home Painted Platters inquiry"}`) : "Your Home Painted Platters inquiry";
-        // optional files (e.g. a gift certificate made in the app): up to 3 images/PDFs, ~7 MB each
-        const files: Attachment[] = (Array.isArray(body.attachments) ? body.attachments : []).slice(0, 3)
+        // optional photos/PDFs attached in the app: up to 6, ~7 MB each (the app shrinks photos first)
+        const files: Attachment[] = (Array.isArray(body.attachments) ? body.attachments : []).slice(0, 6)
           .filter((a: Dict) => a && typeof a.data === "string" && a.data.length < 10_000_000 &&
             /^(image\/(png|jpeg)|application\/pdf)$/.test(String(a.mimeType)))
           .map((a: Dict) => ({ filename: String(a.filename || "attachment"), mimeType: String(a.mimeType), data: String(a.data) }));
