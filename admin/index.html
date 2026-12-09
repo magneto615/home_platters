@@ -752,7 +752,7 @@
       return;
     }
     const archivedTab = !q && tab === "archived";
-    const showPill = !!q || tab === "all"; // status labels only where orders of different statuses are mixed
+    const showPill = !!q || tab === "all" || tab === "active"; // status labels only where orders of different statuses are mixed
     // banner for unread customer emails, whatever tab they're on
     const mailRows = q ? [] : rows.filter((r) => r.email_unread && r.status !== "archived")
       .sort((a, b) => String(b.last_email_at || "").localeCompare(String(a.last_email_at || "")));
