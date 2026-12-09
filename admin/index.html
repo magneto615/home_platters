@@ -752,6 +752,7 @@
       return;
     }
     const archivedTab = !q && tab === "archived";
+    const showPill = !!q || tab === "all"; // status labels only where orders of different statuses are mixed
     // banner for unread customer emails, whatever tab they're on
     const mailRows = q ? [] : rows.filter((r) => r.email_unread && r.status !== "archived")
       .sort((a, b) => String(b.last_email_at || "").localeCompare(String(a.last_email_at || "")));
@@ -773,7 +774,7 @@
         <span class="card-body">
           <span class="card-top"><span class="card-name">${esc(r.name || r.email || "No name")}</span><span class="card-date">${esc(relDate(r.email_unread && r.last_email_at ? r.last_email_at : r.created_at))}</span></span>
           ${r.email_unread ? `<span class="mail-tag">${SW_ICON.read}New email</span>` : ""}
-          <span class="card-sub">${pill(r.status)}&nbsp; ${esc([platterLabel(r.platter), money(r.price)].filter(Boolean).join(" · "))}</span>
+          <span class="card-sub">${showPill ? pill(r.status) + "&nbsp; " : ""}${esc([platterLabel(r.platter), money(r.price)].filter(Boolean).join(" · "))}</span>
           ${r.message ? `<span class="card-msg">${esc(r.message)}</span>` : ""}
         </span>
       </button>
