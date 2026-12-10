@@ -81,6 +81,9 @@
   .tabbar svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .tabbar button[aria-current="page"] { color: var(--ink); }
   .tabbar button[aria-current="page"] svg { stroke: var(--gold); }
+  #list-pane { display: none; }
+  .tabbar .side-brand { display: none; }
+
   /* website preview */
   body.previewing main { padding: 0; max-width: none; }
   .pv-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; max-width: 720px; margin: 0 auto; }
@@ -281,6 +284,68 @@
   .login h1 { font-size: 28px; margin-bottom: 20px; }
   .login .input { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; margin-bottom: 10px; }
   .err { color: #B42318; font-size: 14px; min-height: 20px; margin: 4px 0 10px; }
+  /* ---------- desktop / laptop: sidebar + list beside the open order ---------- */
+  @media (min-width: 1000px) {
+    :root { --side-w: 228px; --list-w: 400px; }
+    #app { padding-left: var(--side-w); }
+    header { padding: 14px 32px 0; }
+    .bar h1 { font-size: 32px; }
+    .tabbar { top: 0; bottom: 0; right: auto; width: var(--side-w); flex-direction: column; justify-content: flex-start;
+      gap: 2px; padding: 22px 14px; border-top: 0; border-right: 1px solid var(--line); background: #F3EFEA; transform: none !important; }
+    .tabbar .side-brand { display: block; flex: none; max-width: none; padding: 6px 10px 30px; text-align: center; }
+    .side-brand img { width: 168px; height: auto; display: inline-block; }
+    .tabbar button, .tabbar a:not(.side-brand) { flex: none; max-width: none; flex-direction: row; justify-content: flex-start; gap: 12px;
+      padding: 11px 14px; border-radius: 10px; font-size: 14px; position: relative; }
+    .tabbar button:hover { background: rgba(0,0,0,.04); color: var(--ink); }
+    .tabbar button[aria-current="page"] { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.07); }
+    .tabbar svg { width: 20px; height: 20px; }
+    .tabbar .nav-count { position: static; margin-left: auto; }
+    main { padding: 20px 32px 80px; max-width: 920px; }
+    .card:hover { border-color: #D6CCBF; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+    .icon-btn:hover { background: var(--beige); }
+    .fab { bottom: 28px; right: 32px; }
+    .toast { bottom: 32px; left: calc(50% + var(--side-w) / 2); }
+    .sheet-bg { align-items: center; padding: 24px; }
+    .sheet { max-width: 600px; border-radius: 18px; padding: 24px 24px 22px; max-height: 88vh; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+
+    /* orders: list on the left, the open order on the right */
+    body.split header { border-bottom: 1px solid var(--line); }
+    body.split #split { display: flex; align-items: flex-start; }
+    body.split #list-pane { display: block; flex: none; width: var(--list-w); position: sticky; top: var(--hdr-h, 64px);
+      height: calc(100vh - var(--hdr-h, 64px)); overflow-y: auto; border-right: 1px solid var(--line); background: #FBFAF8;
+      padding: 0 16px 100px; overscroll-behavior: contain; }
+    body.split #list-pane #list-controls { position: sticky; top: 0; z-index: 2; background: #FBFAF8; padding-top: 12px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; border-bottom: 1px solid var(--line); }
+    body.split #list-pane .tabs { margin: 0 -16px; }
+    body.split #list-pane .tabs { gap: 0; }
+    body.split #list-pane .tab { padding: 10px 7px 12px; font-size: 11.5px; letter-spacing: .02em; }
+    body.split #list-pane .card { padding: 12px; }
+    body.split #list-pane .card.sel { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); background: #FFFDF9; }
+    body.split #list-pane .card-msg { -webkit-line-clamp: 2; }
+    body.split main { flex: 1; min-width: 0; max-width: none; margin: 0; padding: 8px 40px 80px; }
+    body.split main > * { max-width: 860px; margin-left: auto; margin-right: auto; }
+    body.split .fab { left: calc(var(--side-w) + var(--list-w) - 76px); right: auto; bottom: 24px; }
+    body.split .dtabs { margin-left: 0; margin-right: 0; }
+    /* full-screen panels (invoice, cash, shipping, card payments, photo tools) open as centered windows */
+    body > .mny-sheet, body > .sk, body > .stg { top: 4vh; bottom: 4vh; left: 0; right: 0; margin: 0 auto; width: min(680px, 92vw);
+      border-radius: 18px; padding: 6px 4px 4px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.38), 0 24px 70px rgba(0,0,0,.3); }
+    body > .sk, body > .stg { width: min(1040px, 94vw); overflow: hidden; }
+    body:has(> .mny-sheet, > .sk, > .stg) #app { pointer-events: none; }
+    .pick-order { text-align: center; color: var(--muted); padding: 18vh 20px 0; }
+    .pick-order h2 { font-size: 30px; color: var(--ink2); margin-bottom: 6px; }
+    .pick-order svg { width: 56px; height: 56px; stroke: var(--line); fill: none; stroke-width: 1.4; margin-bottom: 14px; }
+  }
+
+  /* smaller laptops: icon-only sidebar and a narrower list so the open order has room */
+  @media (min-width: 1000px) and (max-width: 1279px) {
+    :root { --side-w: 76px; --list-w: 340px; }
+    .tabbar { padding: 18px 10px; }
+    .tabbar .side-brand { padding: 0 0 22px; }
+    .side-brand img { width: 52px; height: 52px; border-radius: 12px; content: url("/images/apple-touch-icon.png?v=4"); }
+    .tabbar button { font-size: 0; justify-content: center; padding: 12px 0; }
+    .tabbar button svg { width: 22px; height: 22px; }
+    .tabbar .nav-count { position: absolute; top: 4px; left: calc(50% + 6px); font-size: 11px; }
+    body.split main { padding: 8px 24px 80px; }
+  }
 </style>
 </head>
 <body>
@@ -323,12 +388,16 @@
     </div>
   </header>
   <div id="push-card"></div>
-  <main id="view"></main>
+  <div id="split">
+    <aside id="list-pane" aria-label="Orders"><div id="list-items"></div></aside>
+    <main id="view"></main>
+  </div>
   <button class="fab" id="add" aria-label="Add order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <nav class="tabbar" aria-label="Sections">
-    <button data-go="#/" id="nav-orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders<span class="nav-count" id="nav-count" hidden></span></button>
-    <button data-go="#/site" id="nav-site"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>Edit Website</button>
-    <button data-go="#/view" id="nav-view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>View Website</button>
+    <a class="side-brand" href="#/" aria-label="Orders"><img src="/images/logo.png" alt="Home Painted Platters"></a>
+    <button data-go="#/" id="nav-orders" title="Orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders<span class="nav-count" id="nav-count" hidden></span></button>
+    <button data-go="#/site" id="nav-site" title="Edit Website"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>Edit Website</button>
+    <button data-go="#/view" id="nav-view" title="View Website"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>View Website</button>
   </nav>
 </div>
 
@@ -789,6 +858,19 @@
   // ---------- routing ----------
   const route = () => { const m = location.hash.match(/^#\/o\/(.+)$/); return m ? decodeURIComponent(m[1]) : null; };
   window.addEventListener("hashchange", render);
+  // wide screens (laptop / desktop): the order list stays on the left while an order is open on the right
+  const desk = window.matchMedia("(min-width: 1000px)");
+  desk.addEventListener?.("change", () => render());
+  const isSplit = () => document.body.classList.contains("split");
+  const listBox = () => (isSplit() ? $("list-items") : $("view"));
+  function setSplit(on) {
+    document.body.classList.toggle("split", on);
+    const lc = $("list-controls"), pane = $("list-pane"), hdr = document.querySelector("header");
+    if (on && lc.parentElement !== pane) pane.insertBefore(lc, pane.firstChild);
+    if (!on && lc.parentElement !== hdr) hdr.appendChild(lc);
+    if (!on) $("list-items").innerHTML = "";
+    document.documentElement.style.setProperty("--hdr-h", hdr.offsetHeight + "px");
+  }
 
   function render() {
     const h = location.hash;
@@ -797,6 +879,7 @@
     const inStats = h === "#/stats";
     const mark = (el, on) => { if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); };
     mark($("nav-orders"), !inSite && !inView && !inStats); mark($("nav-site"), inSite || inStats); mark($("nav-view"), inView);
+    setSplit(desk.matches && !inSite && !inView && !inStats);
     if (inStats) {
       document.body.classList.remove("previewing");
       $("back").classList.remove("hidden"); $("list-controls").classList.add("hidden"); $("add").classList.add("hidden");
@@ -823,6 +906,15 @@
     }
     const id = route();
     if (!id) detailShownFor = null;
+    if (isSplit()) {
+      $("back").classList.add("hidden"); $("list-controls").classList.remove("hidden"); $("add").classList.remove("hidden");
+      $("title").textContent = "Orders";
+      renderList();
+      if (id) renderDetail(id);
+      else $("view").innerHTML = `<div class="pick-order"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        <h2>${rows.length ? "Choose an order" : "Loading…"}</h2><div>Pick one from the list to see its details, emails, payments and shipping.</div></div>`;
+      return;
+    }
     $("back").classList.toggle("hidden", !id);
     $("list-controls").classList.toggle("hidden", !!id);
     $("add").classList.toggle("hidden", !!id);
@@ -844,7 +936,7 @@
           <button data-pv="mobile" role="tab" aria-selected="${previewMode === "mobile"}">${PV_ICON.mobile}Mobile</button>
           <button data-pv="desktop" role="tab" aria-selected="${previewMode === "desktop"}">${PV_ICON.desktop}Desktop</button>
         </div>
-        <a class="pv-open" href="/" target="_blank" rel="noopener">Open in Safari ↗</a>
+        <a class="pv-open" href="/" target="_blank" rel="noopener">Open site ↗</a>
       </div>
       <div class="pv-stage" id="pv-stage"><iframe id="pv-frame" title="Website preview" src="/?preview=${Date.now()}"></iframe></div>`;
     layoutPreview();
@@ -852,7 +944,7 @@
   function layoutPreview() {
     const stage = $("pv-stage"), f = $("pv-frame");
     if (!stage || !f) return;
-    const dock = document.querySelector(".tabbar").offsetHeight;
+    const dock = desk.matches ? 0 : document.querySelector(".tabbar").offsetHeight;
     const h = Math.max(240, window.innerHeight - stage.getBoundingClientRect().top - dock);
     stage.style.height = h + "px";
     const w = stage.clientWidth;
@@ -884,7 +976,7 @@
     const current = TABS.find((t) => t.id === tab) || TABS[0];
     const list = rows.filter((r) => (q ? searchable(r).includes(q) : current.match(r)));
     if (!list.length) {
-      $("view").innerHTML = `<div class="empty"><h2>${q ? "No matches" : tab === "inbox" ? "All caught up" : "Nothing here yet"}</h2>
+      listBox().innerHTML = `<div class="empty"><h2>${q ? "No matches" : tab === "inbox" ? "All caught up" : "Nothing here yet"}</h2>
         <div>${q ? "Try a different search." : tab === "inbox" ? "New inquiries from the website will show up here." : ""}</div></div>`;
       return;
     }
@@ -897,7 +989,8 @@
         <span class="mb-icon">${SW_ICON.read}</span>
         <span class="mb-text">${mailRows.length === 1 ? `New email from <b>${esc(mailRows[0].name || mailRows[0].email || "a customer")}</b>`
           : `<b>${mailRows.length} orders</b> have new emails`}</span><span class="mb-go">Open ›</span></button>` : "";
-    $("view").innerHTML = banner + list.map((r) => `
+    const selId = isSplit() ? route() : null;
+    listBox().innerHTML = banner + list.map((r) => `
       <div class="swipe" data-id="${esc(r.id)}">
       <div class="swipe-actions" aria-hidden="true">
         ${r.status === "archived"
@@ -906,7 +999,7 @@
           : `<button class="act-read" data-swipe="read" tabindex="-1">${r.is_read ? SW_ICON.unread + "Unread" : SW_ICON.read + "Read"}</button>
              <button class="act-archive" data-swipe="archive" tabindex="-1">${SW_ICON.archive}Archive</button>`}
       </div>
-      <button class="card ${r.email_unread ? "has-mail" : ""}" data-id="${esc(r.id)}">
+      <button class="card ${r.email_unread ? "has-mail" : ""} ${selId === r.id ? "sel" : ""}" data-id="${esc(r.id)}">
         <span class="dot ${r.is_read ? "read" : ""}" aria-label="${r.is_read ? "" : "Unread"}"></span>
         <span class="card-body">
           <span class="card-top"><span class="card-name">${esc(r.name || r.email || "No name")}</span>${r.email_unread ? `<span class="mail-tag">${SW_ICON.read}New email</span>` : ""}<span class="card-date">${esc(relDate(r.email_unread && r.last_email_at ? r.last_email_at : r.created_at))}</span></span>
@@ -922,7 +1015,12 @@
     const b = e.target.closest("[data-tab]"); if (!b) return;
     tab = b.dataset.tab; query = ""; $("search").value = "";
     try { localStorage.setItem("hpp-tab", tab); } catch {}
-    renderList(); window.scrollTo(0, 0);
+    renderList(); window.scrollTo(0, 0); $("list-pane").scrollTop = 0;
+  });
+  // the list beside an open order (wide screens)
+  $("list-pane").addEventListener("click", (e) => {
+    const mb = e.target.closest("[data-open-mail]"); if (mb) { location.hash = "#/o/" + encodeURIComponent(mb.dataset.openMail); return; }
+    const c = e.target.closest(".card"); if (c) location.hash = "#/o/" + encodeURIComponent(c.dataset.id);
   });
   $("search").addEventListener("input", (e) => { query = e.target.value; renderList(); });
   // ---------- writing boxes grow to fit their text ----------
