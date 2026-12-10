@@ -4,7 +4,6 @@
 //                                   opts.start: index of the photo to open with (optional)
 // Demo mode (no config.js): makes a quick on-phone outline of the photo instead, marked "Demo".
 (() => {
-  const COST_NOTE = "Uses ChatGPT · about 5–7¢ per sketch";
   const NO_KEY = "ChatGPT isn't connected yet. Add your OpenAI key in Supabase → Edge Functions → Secrets (name it OPENAI_API_KEY).";
   const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -96,21 +95,16 @@
       <div class="sk-stage" data-stage><div class="sk-busy"><div>Choose a photo of the house</div><small>Pick one from this order, or from your phone.</small></div></div>
       <p class="sk-hint" data-crophint hidden>Drag the corners to frame just the house</p>
       <div class="sk-ctl" data-ctl hidden>
-        <div class="sk-row"><span>Style</span><div class="sk-seg" data-style>
-          <button type="button" data-s="pencil" aria-pressed="true">Pencil sketch</button><button type="button" data-s="lines" aria-pressed="false">Clean lines</button></div></div>
         <div class="sk-row"><span>Detail</span><div class="sk-seg" data-detail>
           <button type="button" data-d="low" aria-pressed="false">Low</button><button type="button" data-d="medium" aria-pressed="true">Medium</button><button type="button" data-d="high" aria-pressed="false">High</button></div></div>
         <label class="sk-row"><span>Extra</span><input type="text" data-extra maxlength="300" placeholder="Optional, e.g. skip the tree on the left" enterkeyhint="done"></label>
-        <p class="sk-cost" data-cost>${COST_NOTE}</p>
       </div>
       <div class="sk-btns" data-cropbtns hidden><button data-repick>Change photo</button><button class="go" data-run>Make sketch</button></div>
       <div class="sk-btns" data-donebtns hidden><button data-recrop>Crop again</button><button data-again>Try again</button><button class="go" data-save>Save or print</button></div>`;
     document.body.appendChild(wrap);
     const $ = (s) => wrap.querySelector(s), stage = $("[data-stage]");
-    let img = null, crop = null, result = null, detail = "medium", busy = false, style = "pencil";
-    try { if (localStorage.getItem("hpp-sketch-style") === "lines") style = "lines"; } catch {}
-    wrap.querySelectorAll("[data-s]").forEach((o) => o.setAttribute("aria-pressed", String(o.dataset.s === style)));
-    if (isDemo()) $("[data-cost]").textContent = "Demo mode: makes a rough outline on this device (the real app uses ChatGPT, about 5–7¢ per sketch)";
+    let img = null, crop = null, result = null, detail = "medium", busy = false;
+    const style = "pencil";
     const show = (sel, on) => { $(sel).hidden = !on; };
     const busyMsg = (msg, sub) => { stage.innerHTML = `<div class="sk-busy"><span class="sk-spin"></span><div>${esc(msg)}</div><small>${esc(sub || "")}</small></div>`; };
     const close = () => { if (result && result.url) URL.revokeObjectURL(result.url); wrap.remove(); };
@@ -214,11 +208,6 @@
     $("[data-recrop]").addEventListener("click", showCrop);
     $("[data-repick]").addEventListener("click", () => { img = null; show("[data-ctl]", false); show("[data-crophint]", false); show("[data-cropbtns]", false); show("[data-donebtns]", false); show("[data-pick]", true); stage.innerHTML = `<div class="sk-busy"><div>Choose a photo of the house</div></div>`; });
     $("[data-extra]").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
-    $("[data-style]").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-s]"); if (!b || busy) return; style = b.dataset.s;
-      try { localStorage.setItem("hpp-sketch-style", style); } catch {}
-      wrap.querySelectorAll("[data-s]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
-    });
     $("[data-detail]").addEventListener("click", (e) => {
       const b = e.target.closest("[data-d]"); if (!b || busy) return; detail = b.dataset.d;
       wrap.querySelectorAll("[data-d]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
