@@ -93,7 +93,7 @@
         <div><small>Balance</small><b style="color:${bal ? "#B42318" : "inherit"}">${m(bal).replace(".00", "")}</b></div></div>` : ""}
       ${items.length ? `<div class="mny-list">${items.map((x) => x.html).join("")}</div>` : `<div class="mny-empty">No invoice or payments yet.</div>`}
       <div class="mny-btns">
-        ${r.email ? (latest && bal > 0 && paid > 0 ? `<button class="tool-btn" data-inv="balance">💳 Send balance invoice (${m(bal)})</button>`
+        ${r.email ? (latest && bal > 0 && paid > 0 ? `<button class="tool-btn" data-inv="balance">💳 Send final invoice (balance ${m(bal)} + shipping)</button>`
           : `<button class="tool-btn" data-inv="new">💳 ${latest ? "New invoice" : "Create invoice"}</button>`) : ""}
         <button class="tool-btn" data-cash>💵 Record cash payment</button>
       </div>`;
@@ -115,7 +115,7 @@
         return;
       }
       const iv = e.target.closest("[data-inv]");
-      if (iv) { openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal } : { latest }, () => load(r, box)); return; }
+      if (iv) { openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal, paid } : { latest }, () => load(r, box)); return; }
       if (e.target.closest("[data-cash]")) { openCash(r, bal, () => load(r, box)); }
     };
   }
@@ -155,14 +155,23 @@
     const { esc, toast } = A();
     const st = await stripeReady();
     const balanceMode = ctx.bal != null;
-    let lines = balanceMode ? (ctx.latest.items || []).map((i) => ({ ...i })) : ctx.latest ? (ctx.latest.items || []).map((i) => ({ ...i })) : await prefill(r);
+    // start from the last invoice's lines (discounts become editable discount lines) or from the order
+    const fromInvoice = (items) => (items || []).map((i) => (Number(i.amount) < 0
+      ? { disc: true, label: String(i.label).replace(/\s*\(\d+(\.\d+)?% off\)$/, ""), value: Math.abs(Number(i.amount)), pct: false }
+      : { label: i.label, amount: i.amount }));
+    let lines = ctx.latest ? fromInvoice(ctx.latest.items) : await prefill(r);
+    // shipping usually isn't known for the deposit: make sure the final invoice has a Shipping line to fill in
+    if (balanceMode && !lines.some((l) => !l.disc && /shipping/i.test(l.label) && Number(l.amount) > 0)) {
+      lines = lines.filter((l) => !(!l.disc && /shipping/i.test(l.label))); lines.push({ label: "Shipping", amount: "" });
+    }
+    const paidSoFar = balanceMode ? r2(ctx.paid || 0) : 0;
     let mode = balanceMode ? "balance" : "deposit", other = "";
     // sales tax: rate from settings (Card payments screen); a balance invoice repeats the earlier invoice's tax
     let taxRate = 0, taxLabel = "Sales tax";
     try { const ss = (await A().api.siteList("site_settings"))[0] || {}; taxRate = Number(ss.tax_rate) || 0; taxLabel = ss.tax_label || taxLabel; } catch {}
     if (balanceMode) taxRate = Number(ctx.latest.tax_rate) || 0;
     let taxOn = taxRate > 0;
-    const w = sheet(balanceMode ? "Balance invoice" : "Invoice", `
+    const w = sheet(balanceMode ? "Final invoice" : "Invoice", `
       ${st.key && st.webhook ? "" : `<div class="mny-warn">Card payments aren't connected yet. Finish setup in <b>Edit Website → General → Card payments</b> first.</div>`}
       <div class="mny-st">Items</div><div class="mny-box" data-lines></div>
       <div class="mny-st">Ask for</div><div data-ask></div>
@@ -178,30 +187,35 @@
     const tax = () => (taxOn ? r2(subtotal() * taxRate / 100) : 0);
     const total = () => r2(subtotal() + tax());
     const calcText = (l) => (Number(l.value) ? "−" + m(-amountOf(l)) : "");
-    const due = () => mode === "full" ? total() : mode === "deposit" ? r2(total() / 2) : mode === "balance" ? r2(ctx.bal) : r2(Number(other) || 0);
+    const due = () => mode === "full" ? total() : mode === "deposit" ? r2(total() / 2) : mode === "balance" ? r2(Math.max(0, total() - paidSoFar)) : r2(Number(other) || 0);
+    const noShipping = () => !lines.some((l) => !l.disc && /shipping/i.test(l.label) && Number(l.amount) > 0);
     function drawLines() {
       $("[data-lines]").innerHTML = lines.map((l, i) => l.disc ? `<div class="mny-line mny-disc"><input class="l" data-i="${i}" data-k="label" value="${esc(l.label)}" placeholder="Discount">
           <span class="mny-calc" data-calc="${i}">${calcText(l)}</span>
           <span class="mny-unit"><button type="button" data-unit="${i}" data-u="$" aria-pressed="${!l.pct}">$</button><button type="button" data-unit="${i}" data-u="%" aria-pressed="${!!l.pct}">%</button></span>
           <input class="a" style="width:56px" data-i="${i}" data-k="value" inputmode="decimal" value="${esc(l.value ?? "")}" placeholder="0">
-          <button class="rm" data-rm="${i}" aria-label="Remove discount">✕</button></div>` : `<div class="mny-line"><input class="l" data-i="${i}" data-k="label" value="${esc(l.label)}" placeholder="Item" ${balanceMode ? "readonly" : ""}>
-          <input class="a" data-i="${i}" data-k="amount" inputmode="decimal" value="${l.amount === "" ? "" : esc(l.amount)}" placeholder="$0" ${balanceMode ? "readonly" : ""}>
-          ${balanceMode ? "" : `<button class="rm" data-rm="${i}" aria-label="Remove line">✕</button>`}</div>`).join("") +
-        (balanceMode ? "" : `<div class="mny-adds"><button class="mny-add" data-addline>+ Add line</button><button class="mny-add" data-adddisc>+ Add discount</button></div>`) +
+          <button class="rm" data-rm="${i}" aria-label="Remove discount">✕</button></div>` : `<div class="mny-line"><input class="l" data-i="${i}" data-k="label" value="${esc(l.label)}" placeholder="Item">
+          <input class="a" data-i="${i}" data-k="amount" inputmode="decimal" value="${l.amount === "" ? "" : esc(l.amount)}" placeholder="$0">
+          <button class="rm" data-rm="${i}" aria-label="Remove line">✕</button></div>`).join("") +
+        `<div class="mny-adds"><button class="mny-add" data-addline>+ Add line</button><button class="mny-add" data-adddisc>+ Add discount</button></div>` +
         (taxRate > 0 ? `<div class="mny-line" style="font-size:14px"><span style="flex:1">Subtotal</span><span data-sub>${m(subtotal())}</span></div>
           <div class="mny-line" style="font-size:14px"><span style="flex:1">${esc(taxLabel)} (${taxRate}%)</span>
-            ${balanceMode ? "" : `<span class="mny-unit"><button type="button" data-tax="1" aria-pressed="${taxOn}">On</button><button type="button" data-tax="0" aria-pressed="${!taxOn}">Off</button></span>`}
+            <span class="mny-unit"><button type="button" data-tax="1" aria-pressed="${taxOn}">On</button><button type="button" data-tax="0" aria-pressed="${!taxOn}">Off</button></span>
             <span data-taxamt style="min-width:64px;text-align:right">${m(tax())}</span></div>` : "") +
-        `<div class="mny-total"><span>Total</span><span data-total>${m(total())}</span></div>`;
+        `<div class="mny-total"><span>Total</span><span data-total>${m(total())}</span></div>` +
+        (balanceMode && paidSoFar ? `<div class="mny-line" style="font-size:14px;color:#1E7A3C"><span style="flex:1">Already paid</span><span>−${m(paidSoFar)}</span></div>
+          <div class="mny-total" style="color:#8C6A3E"><span>Balance</span><span data-bal>${m(Math.max(0, total() - paidSoFar))}</span></div>` : "");
     }
     function drawAsk() {
-      const opts = balanceMode ? [["balance", `Balance ${m(ctx.bal)}`], ["other", "Other"]] : [["full", `Full ${m(total())}`], ["deposit", `50% deposit ${m(r2(total() / 2))}`], ["other", "Other"]];
+      const opts = balanceMode ? [["balance", `Balance ${m(due())}`], ["other", "Other"]] : [["full", `Full ${m(total())}`], ["deposit", `50% deposit ${m(r2(total() / 2))}`], ["other", "Other"]];
       $("[data-ask]").innerHTML = `<div class="mny-seg">${opts.map(([k, l]) => `<button type="button" data-mode="${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>
         ${mode === "other" ? `<label class="mny-field">Amount to ask for<input data-other inputmode="decimal" value="${esc(other)}" placeholder="$0"></label>` : ""}`;
       $("[data-send]").textContent = `Send invoice for ${m(due())}`;
       $("[data-send]").disabled = !(st.key && st.webhook) || !(due() > 0);
       // keep the suggested note in step with the numbers, unless it was edited by hand
-      const nt = $("[data-note]"), auto = mode === "deposit" ? `The remaining ${m(total() - due())} is due before shipping.` : "";
+      const nt = $("[data-note]"), auto = mode === "deposit"
+        ? (noShipping() ? `The remaining ${m(total() - due())}, plus shipping, will be invoiced when your platter is ready to ship.` : `The remaining ${m(total() - due())} is due before shipping.`)
+        : "";
       if (!nt.dataset.edited) nt.value = auto;
     }
     drawLines(); drawAsk();
@@ -210,7 +224,8 @@
       if (el.dataset.k) {
         const k = el.dataset.k; lines[Number(el.dataset.i)][k] = k === "amount" || k === "value" ? el.value.replace(/[^0-9.]/g, "") : el.value;
         lines.forEach((l, i) => { if (l.disc) { const c = w.querySelector(`[data-calc="${i}"]`); if (c) c.textContent = calcText(l); } });
-        $("[data-total]").textContent = m(total()); if ($("[data-sub]")) { $("[data-sub]").textContent = m(subtotal()); $("[data-taxamt]").textContent = m(tax()); } drawAsk();
+        $("[data-total]").textContent = m(total()); if ($("[data-sub]")) { $("[data-sub]").textContent = m(subtotal()); $("[data-taxamt]").textContent = m(tax()); }
+        if ($("[data-bal]")) $("[data-bal]").textContent = m(Math.max(0, total() - paidSoFar)); drawAsk();
       }
       if (el.matches("[data-note]")) { el.dataset.edited = el.value ? "1" : ""; }
       if (el.matches("[data-other]")) { other = el.value.replace(/[^0-9.]/g, ""); $("[data-send]").textContent = `Send invoice for ${m(due())}`; $("[data-send]").disabled = !(st.key && st.webhook) || !(due() > 0); }
