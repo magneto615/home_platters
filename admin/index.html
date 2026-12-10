@@ -239,6 +239,12 @@
   .row-act svg { width: 18px; height: 18px; stroke: var(--gold); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .row-act:active, .row-act:hover { background: var(--gold-soft); }
   .row .v > .row-select { max-width: none; }
+  .row.wrap { flex-wrap: wrap; }
+  .row.wrap .row-input { flex: 1 1 0; }
+  .sugg { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; font-size: 12px; color: var(--muted); }
+  .sugg:empty { display: none; }
+  .sugg button { border: 1px dashed var(--gold); background: var(--gold-soft); color: var(--ink); border-radius: 14px; padding: 5px 10px; font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+  .sugg button::before { content: "+ "; color: var(--gold); font-weight: 700; }
   .row-note { display: block; font-size: 11px; color: var(--muted); text-align: right; margin-top: 2px; }
   .msg { white-space: pre-wrap; padding: 12px 0; overflow-wrap: anywhere; }
   .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
@@ -695,7 +701,7 @@
       },
       async list() {
         const { data, error } = await sb.from("inquiries")
-          .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes,email_unread,last_email_at,came_from")
+          .select("id,created_at,updated_at,source,name,email,phone,address,ship_address,platter,stand,message,photos,status,is_read,price,tracking,notes,email_unread,last_email_at,came_from")
           .order("created_at", { ascending: false }).limit(1000);
         if (error) throw error;
         // payment summary per order (labels on the order cards); optional, so the list still loads without it
@@ -836,7 +842,7 @@
         if (body.action === "thread") {
           demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || [
             { id: "m1", date: new Date(Date.now() - 86400e3).toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: "We received your inquiry", text: "Hi Sarah,\n\nThank you so much for reaching out about a hand-painted platter! I've received your inquiry and will be in touch soon.\n\nWarmly,\nEleni", attachments: [], outgoing: true },
-            { id: "m2", date: new Date(Date.now() - 3600e3).toISOString(), from: { name: "Sarah Mitchell", email: "sarah@example.com" }, subject: "Re: We received your inquiry", text: "Thank you! Here's another angle of the house. Could you include our dog on the porch?", hasQuoted: true, attachments: [{ filename: "house-side.jpg", mimeType: "image/jpeg", size: 120000, attachmentId: "a1" }], outgoing: false },
+            { id: "m2", date: new Date(Date.now() - 3600e3).toISOString(), from: { name: "Sarah Mitchell", email: "sarah@example.com" }, subject: "Re: We received your inquiry", text: "Thank you! Here's another angle of the house. Could you include our dog on the porch?\n\nIt's a gift, so please ship it to my mom:\n18 Birch Court\nRidgewood, NJ 07450\n\nMy cell is (201) 555-0199 if you need me.", hasQuoted: true, attachments: [{ filename: "house-side.jpg", mimeType: "image/jpeg", size: 120000, attachmentId: "a1" }], outgoing: false },
           ];
           return { connected: true, account: "order@homepaintedplatters.com", messages: demoMail[body.inquiry_id] };
         }
@@ -1041,7 +1047,7 @@
   // ---------- list ----------
   function renderList() {
     const q = query.trim().toLowerCase();
-    const searchable = (r) => [r.name, r.email, r.address, r.message, r.notes, platterLabel(r.platter), r.tracking].join(" ").toLowerCase();
+    const searchable = (r) => [r.name, r.email, r.phone, r.address, r.ship_address, r.message, r.notes, platterLabel(r.platter), r.tracking].join(" ").toLowerCase();
     $("tabs").innerHTML = TABS.map((t) => {
       const n = rows.filter(t.match).length;
       return `<button class="tab" role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}">${esc(t.label)}${t.id !== "all" && n ? `<span class="count">${n}</span>` : ""}</button>`;
@@ -1262,6 +1268,52 @@
         <div class="photo-tools${photos.length ? "" : " solo"}">${add}${photos.length ? `<button class="tool-btn" type="button" data-sketch>✏️ Make a sketch</button>` : ""}</div></div>`;
   }
 
+  // ---------- addresses & phone numbers found in the customer's emails ----------
+  const mailCache = {};
+  const STATES = "AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY";
+  const STREET = "Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Court|Ct|Place|Pl|Boulevard|Blvd|Way|Terrace|Ter|Circle|Cir|Parkway|Pkwy|Highway|Hwy|Trail|Trl|Square|Sq|Pike|Turnpike|Tpke|Row|Run|Path|Crescent|Cres|Close|Loop|Point|Pt|Ridge|Hill|Walk|Plaza|Alley|Broadway";
+  const ADDR_RE = new RegExp(String.raw`\b\d{1,6}[A-Za-z]?\s+(?:[NSEW]\.?\s+)?(?:[A-Za-z0-9.'-]+\s+){0,4}?(?:${STREET})\.?(?:\s*,?\s*(?:Apt|Apartment|Unit|Suite|Ste|Fl|Floor|#)\.?\s*#?\s*[\w-]+)?\s*,?\s+(?:[A-Za-z][A-Za-z.'-]*\s+){0,3}?[A-Za-z][A-Za-z.'-]*\s*,?\s+(?:${STATES})\.?\s*(?:\d{5}(?:-\d{4})?)?(?![\w])`, "g");
+  const PHONE_RE = /(?<![\d-])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?![\d-])/g;
+  function scanContacts(r) {
+    // only what the customer wrote: their emails (minus quoted replies) and the website message
+    const texts = [r.message || "", ...(mailCache[r.id] || []).filter((m) => !m.outgoing).map((m) => String(m.text || "").split(/\n(?:On .{5,120}wrote:|-{2,}\s*Original Message|From: )/i)[0])];
+    const phones = new Map(), addrs = new Map();
+    for (const t of texts) {
+      const flat = t.replace(/\r/g, "").replace(/[ \t]*\n[ \t]*/g, ", ").replace(/,(\s*,)+/g, ",").replace(/[ \t]+/g, " ");
+      for (const m of flat.matchAll(PHONE_RE)) phones.set(m[1] + m[2] + m[3], `${m[1]}-${m[2]}-${m[3]}`);
+      for (const m of flat.matchAll(ADDR_RE)) {
+        const a = m[0].replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").replace(/,\s*$/, "").trim();
+        const key = a.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const near = flat.slice(Math.max(0, m.index - 80), m.index).toLowerCase();
+        const ship = /ship|send|deliver|mail(?:ing)? (?:it|to)|recipient|gift/.test(near);
+        const prev = addrs.get(key); addrs.set(key, { a, ship: ship || (prev && prev.ship) });
+      }
+    }
+    const digits = (s) => String(s || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+    const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const known = [r.address, r.ship_address].map(norm);
+    const list = [...addrs.values()].filter((x) => !known.includes(norm(x.a)));
+    return {
+      phone: [...phones.entries()].filter(([d]) => d !== digits(r.phone)).map(([, v]) => v).slice(0, 3),
+      address: list.filter((x) => !x.ship).concat(list.filter((x) => x.ship)).map((x) => x.a).slice(0, 3),
+      ship_address: list.filter((x) => x.ship).concat(list.filter((x) => !x.ship)).map((x) => x.a).slice(0, 3),
+    };
+  }
+  // offer what was found under each EMPTY field; one tap fills it in
+  function paintSuggestions(r) {
+    if (route() !== r.id) return;
+    const found = scanContacts(r);
+    document.querySelectorAll("#view [data-sugg]").forEach((el) => {
+      const f = el.dataset.sugg, vals = r[f] ? [] : found[f] || [];
+      el.innerHTML = vals.length ? `<span>From ${mailCache[r.id] ? "emails" : "message"}:</span>` + vals.map((v) => `<button type="button" data-use="${esc(f)}" data-val="${esc(v)}">${esc(v)}</button>`).join("") : "";
+    });
+  }
+  $("view").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-use]"); if (!b) return;
+    const id = route(); if (!id) return;
+    if (await save(id, { [b.dataset.use]: b.dataset.val }, "Saved")) renderDetail(id);
+  });
+
   // ---------- review request ----------
   function reviewLabel(r) {
     if (!r.review_requested_at) return "⭐ Ask for a review";
@@ -1277,6 +1329,7 @@
       if (route() !== inquiryId) return;
       box.innerHTML = `<div class="mail-note">Couldn't load emails: ${esc(e.message)}</div>`; return;
     }
+    if (res && res.connected) { mailCache[inquiryId] = res.messages || []; const rr = rows.find((x) => String(x.id) === String(inquiryId)); if (rr) paintSuggestions(rr); }
     if (route() !== inquiryId || !$("email-thread")) return;
     if (!res.connected) {
       box.innerHTML = `<div class="mail-note">Connect Gmail to see and reply to emails here: <a href="#/site/email">Edit Website → General → Email</a>.</div>`;
@@ -1592,6 +1645,8 @@
     const mail = r.email ? `mailto:${encodeURIComponent(r.email)}?subject=${subject}&body=${greeting}` : null;
     const tel = r.phone ? "tel:" + r.phone.replace(/[^\d+]/g, "") : null;
     const map = r.address ? "https://maps.apple.com/?q=" + encodeURIComponent(r.address) : null;
+    const shipMap = r.ship_address ? "https://maps.apple.com/?q=" + encodeURIComponent(r.ship_address) : null;
+    const mapAct = (u) => `<a class="row-act" href="${esc(u)}" target="_blank" rel="noopener" aria-label="Open in Maps"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></a>`;
     const track = r.tracking ? trackUrl(r.tracking) : null;
     const flow = STATUSES.filter((s) => s.id !== "archived");
     const idx = flow.findIndex((s) => s.id === r.status);
@@ -1625,10 +1680,12 @@
             <div class="row"><span class="k">Stand</span>${choiceSelect("stand", r.stand, standChoices(), standLabel)}</div>
             <div class="row"><span class="k">Email</span><input class="row-input" data-field="email" type="email" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Add email" value="${esc(r.email ?? "")}">
               ${r.email ? `<button class="row-act" data-dtab="emails" aria-label="Open emails"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></button>` : ""}</div>
-            <div class="row"><span class="k">Phone</span><input class="row-input" data-field="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="Add phone" value="${esc(r.phone ?? "")}">
-              ${tel ? `<a class="row-act" href="${esc(tel)}" aria-label="Call"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg></a>` : ""}</div>
-            <div class="row"><span class="k">Address</span><input class="row-input" data-field="address" autocomplete="off" placeholder="Add address" value="${esc(r.address ?? "")}">
-              ${map ? `<a class="row-act" href="${esc(map)}" target="_blank" rel="noopener" aria-label="Open in Maps"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></a>` : ""}</div>
+            <div class="row wrap"><span class="k">Phone</span><input class="row-input" data-field="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="Add phone" value="${esc(r.phone ?? "")}">
+              ${tel ? `<a class="row-act" href="${esc(tel)}" aria-label="Call"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg></a>` : ""}<div class="sugg" data-sugg="phone"></div></div>
+            <div class="row wrap"><span class="k">House address</span><input class="row-input" data-field="address" autocomplete="off" placeholder="Add address" value="${esc(r.address ?? "")}">
+              ${map ? mapAct(map) : ""}<div class="sugg" data-sugg="address"></div></div>
+            <div class="row wrap"><span class="k">Shipping address</span><input class="row-input" data-field="ship_address" autocomplete="off" placeholder="${r.address ? "Same as house" : "Add address"}" value="${esc(r.ship_address ?? "")}">
+              ${shipMap ? mapAct(shipMap) : ""}<div class="sugg" data-sugg="ship_address"></div></div>
           </div>
 
           ${r.message ? `<div class="section-title">Message</div><div class="section"><div class="msg">${esc(r.message)}</div></div>` : ""}
@@ -1660,6 +1717,9 @@
         <div class="dpane" data-dpane="shipping" ${detailTab === "shipping" ? "" : "hidden"}>
           <div id="ship-box"></div>
           <div class="section">
+            <label class="field"><span>Shipping address</span>
+              <input class="input" data-field="ship_address" autocomplete="off" placeholder="${esc(r.address ? "Same as house: " + r.address : "Where should it ship?")}" value="${esc(r.ship_address ?? "")}"></label>
+            <div class="sugg" data-sugg="ship_address" style="margin:-4px 0 10px"></div>
             <label class="field"><span>Tracking number${track ? ` · <a href="${esc(track)}" target="_blank" rel="noopener">Track it</a>` : ""}</span>
               <input class="input" data-field="tracking" placeholder="Bought a label elsewhere? Paste the number" value="${esc(r.tracking ?? "")}"></label>
           </div>
@@ -1673,6 +1733,7 @@
       if ($("reply-text")) $("reply-text").value = oldReply;
       window.scrollTo(0, keepY);
     } else if (r.email) loadThread(r.id);
+    paintSuggestions(r);
     if (window.HPP_MONEY) window.HPP_MONEY.load(r);
     if (window.HPP_SHIP) window.HPP_SHIP.load(r);
     loadChoices();
@@ -1732,7 +1793,7 @@
     } else v = v || null;
     if (f === "email" && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast("That doesn't look like an email address"); return; }
     if (f === "email") { const had = rows.find((x) => x.id === id)?.email; if (await save(id, { email: v ? v.toLowerCase() : null }, v ? (had ? "Email saved" : "Email added") : "Email removed")) renderDetail(id); return; }
-    if (f === "phone" || f === "address" || f === "source") { if (await save(id, { [f]: v }, "Saved")) renderDetail(id); return; }
+    if (f === "phone" || f === "address" || f === "ship_address" || f === "source") { if (await save(id, { [f]: v }, "Saved")) renderDetail(id); return; }
     if (await save(id, { [f]: v }, "Saved") && f === "tracking") {
       renderDetail(id);
       // follow a tracking number typed in by hand, so the order turns Delivered on its own
@@ -1788,7 +1849,8 @@
           <label class="field"><span>Phone</span><input class="input" name="phone" type="tel"></label>
           <label class="field"><span>Came from</span><select class="input" name="source">
             ${SOURCES.filter(([v]) => v !== "website").map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
-          <label class="field"><span>Shipping address</span><input class="input" name="address" autocomplete="off"></label>
+          <label class="field"><span>House address</span><input class="input" name="address" autocomplete="off"></label>
+          <label class="field"><span>Shipping address</span><input class="input" name="ship_address" autocomplete="off" placeholder="If different from the house"></label>
           <label class="field"><span>Platter</span><select class="input" name="platter"></select></label>
           <label class="field"><span>Stand</span><select class="input" name="stand"></select></label>
           <label class="field"><span>Price ($)</span><input class="input" name="price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Optional"></label>
@@ -1883,7 +1945,7 @@
     else showLogin();
   })();
 
-  window.HPP_ADMIN = { api, esc, toast, money, $, platterLabel, standLabel, rerender: render, rows: () => rows, reloadThread: (id) => { if (route() === id) loadThread(id); } };
+  window.HPP_ADMIN = { api, esc, toast, money, $, platterLabel, standLabel, rerender: render, rows: () => rows, saveOrder: async (id, patch) => { const ok = await save(id, patch); if (ok && route() === id) renderDetail(id); return ok; }, reloadThread: (id) => { if (route() === id) loadThread(id); } };
 
   if ("serviceWorker" in navigator) {
     // When a new version of the app installs, reload once so it shows right away.

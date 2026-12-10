@@ -75,7 +75,9 @@
     const presets = Array.isArray(ss.box_presets) && ss.box_presets.length ? ss.box_presets : [];
     const pre = presetFor(r, presets);
     const standLb = /large/i.test(r.stand || "") ? 1 : /small/i.test(r.stand || "") ? 0.5 : 0;
-    const a = parseAddress(r.address);
+    // the shipping address if there is one, otherwise the house address
+    r = (A().rows && A().rows().find((x) => x.id === r.id)) || r;
+    const a = parseAddress(r.ship_address || r.address);
     const f = (k, label, val, cls = "", attrs = "") => `<label class="mny-field ${cls}">${label}<input data-f="${k}" value="${esc(val ?? "")}" ${attrs}></label>`;
     const w = sheet("Ship order", `
       ${!stt.connected ? `<div class="mny-warn">EasyPost isn't connected yet. Add <b>EASYPOST_API_KEY</b> in Supabase (Edge Functions → Secrets).</div>`
@@ -114,6 +116,10 @@
           parcel: { length: Number(val("length")), width: Number(val("width")), height: Number(val("height")), weight: Math.round(Number(val("weight")) * 16 * 10) / 10 } });
         chosen = shipment.rates[0];
         drawRates();
+        // an address typed or fixed here becomes the order's shipping address
+        const typed = [[val("street1"), val("street2")].filter(Boolean).join(" "), val("city"), `${val("state").toUpperCase()} ${val("zip")}`].join(", ");
+        const flat = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (flat(typed) !== flat(r.ship_address || r.address) && A().saveOrder) A().saveOrder(r.id, { ship_address: typed }).then((ok) => { if (ok) r = { ...r, ship_address: typed }; });
       } catch (err) { toast(err.message || "Couldn't get rates"); }
       finally { b.disabled = false; b.textContent = "Refresh rates"; }
     };

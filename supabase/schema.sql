@@ -10,7 +10,8 @@ create table if not exists public.inquiries (
   name        text,
   email       text,
   phone       text,
-  address     text,
+  address     text,                     -- house address (from the website form)
+  ship_address text,                    -- where the platter ships, if different
   platter     text,
   stand       text,
   message     text,
@@ -67,3 +68,6 @@ create policy "signed-in users delete inquiry photos" on storage.objects
 drop policy if exists "signed-in users upload inquiry photos" on storage.objects;
 create policy "signed-in users upload inquiry photos" on storage.objects
   for insert to authenticated with check (bucket_id = 'inquiry-photos');
+
+-- separate shipping address (added later)
+alter table public.inquiries add column if not exists ship_address text;
