@@ -2,11 +2,12 @@
 
 The website **homepaintedplatters.com** and the **Orders app** at **homepaintedplatters.com/admin**.
 
-- **Website**: a single page hosted free on GitHub Pages from this repository. Prices, products, gallery
-  photos, the announcement banner and the lead time are loaded live from the database, so edits made in
-  the app appear right away.
-- **Orders app**: a web app (add it to an iPhone Home Screen from Safari: Share → Add to Home Screen)
-  for viewing inquiries, tracking order status, and editing the website. Every login has the same access.
+- **Website**: hosted free on GitHub Pages from this repository. Prices, products, gallery photos, the
+  announcement banner and the lead time load live from the database, so edits made in the app appear
+  right away.
+- **Orders app**: a web app (on iPhone: open it in Safari → Share → Add to Home Screen) for orders,
+  customer email, invoices and card payments, shipping labels, photo tools, stats and editing the
+  website. Every login has the same access.
 - **Database, logins, photos and server functions**: one free [Supabase](https://supabase.com) project.
 
 ---
@@ -15,125 +16,145 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 
 | Path | What it is |
 |---|---|
-| `index.html` | The website. The products, gallery and prices written into it are a **fallback**: they show if the database can't be reached, and they're what Google mostly reads. |
-| `js/site-content.js` | Loads live content from the database into the website. |
-| `thank-you.html` | Page shown after someone sends the contact form. |
-| `images/` | Website images, icons (`apple-touch-icon.png`, `icon-192.png`) and the share image (`social-share.jpg`). |
-| `admin/` | The Orders app. `index.html` (orders, login, push), `site-admin.js` (Edit Website tab, Team page), `push.js` (notifications), `sw.js` (offline helper), `config.js` (public database address and keys). |
-| `supabase/` | Database setup SQL and server functions (see below). `assets/staging-background.jpg` is the photo staging background. |
-| `scripts/refresh-static.mjs`, `.github/workflows/refresh-static.yml` | Daily job that rewrites the built-in content of `index.html` (prices, products, gallery, FAQ, page title/description, structured data for Google) from the live database, between `<!-- live:… -->` markers. |
-| `.github/workflows/keep-awake.yml` | Twice-weekly check that keeps the free database from pausing (see "If the database pauses"). |
+| `index.html` | The website. Products, gallery, prices and FAQ written into it are a **fallback**: they show if the database can't be reached, and they're what Google mostly reads (kept current by `refresh-static`, below). |
+| `realtors.html` | Page for realtors (closing gifts). |
+| `thank-you.html` | Shown after someone sends the contact form. |
+| `pay.html`, `paid.html` | "Pay by card" page linked from invoice emails (opens Stripe Checkout), and the page shown after paying. Hidden from search engines in `robots.txt`. |
+| `404.html` | "Page not found" page. |
+| `js/site-content.js` | Loads live content from the database into the website; also sets the banner height. |
+| `js/stats.js` | Privacy-friendly visit counter for the Stats screen (the app's own phones aren't counted). |
+| `images/` | Website photos, logo, icons (`apple-touch-icon.png`, `favicon-32.png`) and the share image (`social-share.jpg`). Gallery photos use the `*-full.jpg` versions. |
+| `pins/` | Pinterest pin images (used by the Pinterest bulk upload). |
+| `admin/` | The Orders app — see below. |
+| `supabase/` | Database setup SQL and server functions — see below. |
+| `scripts/refresh-static.mjs`, `.github/workflows/refresh-static.yml` | Daily job that rewrites the built-in content of `index.html` (prices, products, gallery, FAQ, title/description, structured data for Google) from the live database, between `<!-- live:… -->` markers. Anything outside the markers (e.g. the Pinterest `p:domain_verify` tag) is left alone. |
+| `.github/workflows/keep-awake.yml` | Twice-weekly check that keeps the free database from pausing. |
+
+### The Orders app (`admin/`)
+
+| File | What it does |
+|---|---|
+| `index.html` | Login, order list (tabs New / Active / Delivered / Archived / All, payment labels, new-email highlights), the order screen with its **Order / Emails / Payments / Shipping** tabs, "+ Add order", and push sign-up. Also holds the demo data used when `config.js` is empty. |
+| `site-admin.js` | **Edit Website** tab: products, stands, gallery, banner, FAQ, settings, Team, Email & auto-reply, Card payments, Stats, Make a sketch. |
+| `payments-ui.js` | Payments tab: invoices (deposit and final, discounts, NJ sales tax, PDF copies), cash payments, history and balance. |
+| `shipping-ui.js` | Shipping tab: EasyPost rates (USPS / UPS / FedEx), buy / void 4×6 labels, email the tracking link, box presets. |
+| `stage-local.js` | "Place on linen" photo staging, run entirely on the phone. |
+| `sketch-local.js` | "Make a sketch" line-drawing tool, run entirely on the phone. |
+| `stats-admin.js` | Stats screen. |
+| `push.js` | Phone notifications. |
+| `sw.js` | Offline helper. **Bump `CACHE` (e.g. `hpp-admin-v64` → `v65`) after changing any app file** so phones pick up the new version. |
+| `config.js` | Public database address and public key. |
+| `vendor/` | ONNX Runtime Web (MIT) and the two on-phone models: `isnet-q8.onnx` (background removal, Apache-2.0) and `sketch-lines-512.onnx` ("Informative Drawings", MIT). They download once and stay in the phone's cache. |
+
+Order statuses: **New → Invoiced → Painting → Shipped → Delivered** (+ Archived). The internal id for
+"Invoiced" is `quoted`. Status moves forward automatically (never backward, archived orders untouched):
+an invoice is created → Invoiced; a payment is recorded → Painting; a tracking number is added →
+Shipped; the EasyPost tracker reports delivery or "Mark hand-delivered" is tapped → Delivered.
 
 ## How an inquiry flows
 
 1. A customer sends the contact form on the website.
-2. The form posts a copy to the **`submit-inquiry`** function, which stores it in the database
-   (photos go to private storage). Spam guards: a hidden trap field, a "too fast" check, a per-email
-   hourly limit, and link-heavy or spammy messages are auto-archived.
-3. The customer is shown `thank-you.html`. If saving fails, they stay on the form with a message to try
-   again or email order@ (Basin is no longer used).
-4. A database trigger calls **`send-push`** (phone notifications) and the **`gmail`** function, which
-   emails the "New order inquiry" alert, adds a row to the inquiries Google Sheet, and sends the
-   customer the automatic "inquiry received" email (each can be switched off in the app).
+2. The form posts to the **`submit-inquiry`** function, which stores it in the database (photos go to
+   private storage). Spam guards: a hidden trap field, a "too fast" check, a per-email hourly limit, and
+   link-heavy or spammy messages are auto-archived.
+3. The customer sees `thank-you.html`. If saving fails, they stay on the form with a message to try again
+   or email order@.
+4. A database trigger calls **`send-push`** (phone notifications) and **`gmail`**, which emails the "New
+   order inquiry" alert, adds a row to the inquiries Google Sheet, and sends the customer the automatic
+   "inquiry received" email (each can be switched off in the app).
 
 ## Supabase project
 
-Project: **home-platters** (dashboard: `https://supabase.com/dashboard/project/hjqsqwgjycryprpvxedo`).
+Project **home-platters** (dashboard: `https://supabase.com/dashboard/project/hjqsqwgjycryprpvxedo`).
 
 **Tables**
 
 | Table | Contents | Who can read |
 |---|---|---|
-| `inquiries` | Orders/inquiries: contact details, message, photos, status, price, tracking, notes | Signed-in users only |
-| `site_products` | The products/prices on the website (`show_card`, `sold_out`, `visible`) | Public (visible rows) |
-| `site_addons` | Stands and add-ons | Public (visible rows) |
-| `site_gallery` | Gallery photos, titles, captions | Public (visible rows) |
-| `site_settings` | Banner text, lead time, main photo | Public |
+| `inquiries` | Orders: contact details, platter, stand, message, photos, status, price, tracking, notes, email flags | Signed-in users |
+| `invoices`, `payments` | Invoices (numbers from 1001, Stripe-synced ones too) and payments (card, cash, Stripe) | Signed-in users |
+| `order_money` (view) | Per order: invoiced, open invoices, paid | Signed-in users |
+| `shipments` | Labels and trackers bought through EasyPost | Signed-in users |
+| `site_products`, `site_addons`, `site_gallery` | Products/prices, stands, gallery photos | Public (visible rows) |
+| `site_settings` | Banner, lead time, main photo, review link, tax rate, staging defaults, ship-from address, box presets | Public (some columns), signed-in users |
 | `push_subscriptions` | Phones signed up for notifications | Each user's own |
+| `gmail_auth`, `gmail_oauth_states`, `stripe_config`, `easypost_config` | Connection tokens and webhook secrets | Server functions only |
 
-Setup SQL: `supabase/schema.sql`, `supabase/site_content.sql`, `supabase/push.sql`, `supabase/gmail.sql`
-(`push.sql` contains a placeholder `PUSH_SECRET_HERE` for the real secret).
+Setup SQL: `schema.sql`, `site_content.sql`, `push.sql`, `gmail.sql`, `stats.sql`, `payments.sql`,
+`shipping.sql`. Placeholders such as `PUSH_SECRET_HERE` and the ship-from address are never filled in
+here; the real values live only in the database.
 
-**Storage buckets**: `inquiry-photos` (private, customer uploads) and `site-images` (public, website photos).
+**Storage buckets**: `inquiry-photos` (private, customer uploads), `invoices` (private, invoice PDFs),
+`site-images` (public, website photos and the staging background).
+
+**Scheduled jobs** (pg_cron): `gmail-sync` every 3 minutes, `weekly-backup` Mondays.
 
 **Server functions** (`supabase/functions/`)
 
-| Function | Purpose | Login required |
+| Function | Purpose | Login |
 |---|---|---|
-| `submit-inquiry` | Receives the website form | No (public form) |
-| `send-push` | Sends notifications; called by the database trigger with a secret header | No (secret header) |
+| `submit-inquiry` | Receives the website form | Public form |
+| `send-push` | Sends notifications and sets the app badge count | Secret header |
 | `manage-users` | Team page: list, invite, remove logins | Yes |
-| `stage-photo` | Old paid AI staging via OpenAI. Not used by the app any more (replaced by the free on-phone version) | Yes |
-| `gmail` | Connects the order@ Google Workspace mailbox: shows each customer's email conversations in their order, sends replies and the automatic "inquiry received" email from order@, and checks for new customer emails every 3 minutes (database cron `gmail-sync`) | App actions: yes. `/gmail/oauth`: one-time state. `/gmail/sync`: secret header |
+| `gmail` | Connects the order@ mailbox: email threads in each order, replies with attachments, the automatic "inquiry received" email, review requests, invoice emails with PDF (`email-template.ts`, `invoice-pdf.ts`), backups and the inquiries Sheet | App: yes. `/oauth`: one-time state. `/sync`: secret header |
+| `pay` | Stripe: Checkout for "Pay by card", the payment webhook, syncing Stripe invoices and attaching them to orders | Checkout and webhook: public (signed). Others: yes |
+| `ship` | EasyPost: rates, labels, voiding, trackers and the delivery webhook | Webhook: public (signed). Others: yes |
 
-**Function secrets** (Dashboard → Edge Functions → Secrets; values are never stored in this repo):
-`PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optionally
-`OPENAI_API_KEY` / `OPENAI_IMAGE_MODEL`.
+**Function secrets** (Dashboard → Edge Functions → Secrets; never stored in this repo):
+`PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`STRIPE_SECRET_KEY` (restricted key: Checkout Sessions write, Webhook Endpoints write, Invoices read,
+Customers read), `EASYPOST_API_KEY`. The Stripe and EasyPost webhooks create themselves and keep their
+signing secrets in `stripe_config` / `easypost_config`.
 
-**Keys**: the **anon** key in `admin/config.js` and `js/site-content.js` is meant to be public; the data
-is protected by login and row-level security. **Never** put the `service_role` / secret key in this
+**Keys**: the public key in `admin/config.js` and `js/site-content.js` is meant to be public; data is
+protected by login and row-level security. **Never** put the `service_role` / secret key in this
 repository or in any page.
 
 ---
 
 ## Common tasks
 
-**Add or remove someone** — Orders app → Edit Website → General → **Team**.
+**Add or remove someone** — Edit Website → General → **Team**.
 
 **Someone can't sign in**
-- Sign in with the **exact** email on their login (the Team page shows it).
-- "Forgot password?" on the sign-in screen sends a reset email.
-- The free email service only sends **2 emails per hour** in total, and email/iMessage link previews can
-  use up a link before it's tapped. If an emailed link lands on the sign-in page, send a
-  preview-safe link instead: create a recovery link with Supabase's admin `generate_link` API and send
+- Use the **exact** email on their login (the Team page shows it). "Forgot password?" sends a reset email.
+- The built-in email service sends only **2 emails per hour**, and email/iMessage link previews can use
+  up a link before it's tapped. If a link lands on the sign-in page, create a recovery link with
+  Supabase's admin `generate_link` API and send
   `https://www.homepaintedplatters.com/admin/?token_hash=<hashed_token>&type=recovery`
-  (the code is only used when "Save password" is tapped; it expires in 1 hour).
-- Connecting your own email sending (Supabase → Authentication → SMTP, e.g. Gmail app password or
-  Resend) removes the 2-per-hour limit and allows custom, preview-safe email templates.
+  (used only when "Save password" is tapped; expires in 1 hour).
 
-**Email in orders (Gmail)** — Edit Website → General → **Email & auto-reply**: connect
-order@homepaintedplatters.com (Google sign-in, read + send only), turn the automatic "inquiry received"
-email on/off and edit its wording, and choose who gets the "New order inquiry" alert emails (sent from
-order@ for every new website inquiry; replying answers the customer). Basin only keeps a backup copy of
-each submission: its emails and pages aren't used. The Gmail connection is stored only in the private `gmail_auth` table.
-To cut access instantly: Disconnect in the app, or remove "Home Painted Platters Orders" at
+**Email (Gmail)** — Edit Website → General → **Email & auto-reply**: connect order@ (Google sign-in,
+read + send), edit the auto-reply and review-request wording, choose who gets "New order inquiry"
+alerts. To cut access: Disconnect in the app, or remove "Home Painted Platters Orders" at
 myaccount.google.com → Security → Third-party apps (signed in as order@).
 
-**Change your password** — Edit Website → General → Change my password.
+**Card payments (Stripe)** — Edit Website → General → **Card payments**: connection status, sales-tax
+rate and label, sync Stripe invoices, attach unmatched invoices to orders.
 
-**Notifications** — iPhone (iOS 16.4+) only from the Home Screen app. Turn on/off under
-Edit Website → General → Notifications on this phone.
+**Shipping (EasyPost)** — in an order's Shipping tab. Labels are 4×6 PDFs; an unused label can be voided
+for a refund to the EasyPost balance (about 30 days).
 
-**If the database pauses** — free Supabase projects pause after about a week with no activity.
-`keep-awake.yml` prevents that by checking twice a week. If a check fails, GitHub emails the repository
-owner; open the Supabase dashboard and click **Restore project**. To run the check by hand:
-GitHub → Actions → "Keep database awake" → Run workflow.
+**Notifications** — iPhone (iOS 16.4+) only from the Home Screen app. Edit Website → General →
+Notifications on this phone.
 
-**Backups** — every Monday (database cron `weekly-backup`) a spreadsheet of all orders plus a full
-JSON backup is emailed to order@; "Email a backup now" is under Edit Website → General → Email &
-auto-reply. Every new inquiry is also copied to the "Home Painted Platters – Inquiries" Google Sheet in
-order@'s Google Drive (needs the Google Sheets API turned on in the Google Cloud project).
+**If the database pauses** — free projects pause after about a week idle. `keep-awake.yml` prevents that;
+if a check fails GitHub emails the repo owner: open the Supabase dashboard → **Restore project**.
 
-**Photo staging (free)** — `admin/stage-local.js`. On the phone, a background-removal model
-(ISNet general-use, Apache-2.0, quantized to `admin/vendor/isnet-q8.onnx`) runs with ONNX Runtime Web
-(MIT, `admin/vendor/ort*`). It cuts the plate out, places it on `site-images/staging/background.jpg`
-with a soft shadow, and lets you drag/pinch and adjust brightness and warmth. Nothing is sent anywhere;
-the model downloads once (~45 MB) and is kept in the phone's Cache Storage (`hpp-models-v1`).
-
-**Import old Basin submissions** — export from Basin (paid feature) as CSV; imported rows are stored
-with `raw.imported = true`, which never triggers notifications. Re-importing skips rows already
-present (`basin_id`).
+**Backups** — every Monday a spreadsheet of all orders plus a full JSON backup is emailed to order@
+("Email a backup now" is under Email & auto-reply). Each new inquiry is also copied to the "Home Painted
+Platters – Inquiries" Google Sheet in order@'s Drive.
 
 ---
 
 ## Making changes to the code
 
-- Pushing to `main` publishes the website within about a minute (GitHub Pages).
-- GitHub Pages lets browsers keep files for 10 minutes. The website loads `js/site-content.js` with a
-  per-minute version, and the app's service worker always revalidates, so changes show on the next open.
-- After changing any app file, bump `CACHE` in `admin/sw.js` (e.g. `hpp-admin-v19` → `v20`) so phones
-  refresh their offline copy.
-- Server functions are deployed through Supabase (CLI: `supabase functions deploy <name>`, using
-  `--no-verify-jwt` for `submit-inquiry`, `send-push` and `basin-webhook`).
-- If prices or gallery content change a lot, update the fallback content in `index.html` so Google's
-  copy stays current.
+- Pushing to `main` publishes the website and app within about a minute (GitHub Pages).
+- After changing any app file, bump `CACHE` in `admin/sw.js`.
+- Server functions deploy through Supabase (CLI: `supabase functions deploy <name>`; `submit-inquiry`,
+  `send-push`, `gmail`, `pay` and `ship` use `--no-verify-jwt` and check access themselves). `gmail`
+  needs all three of its files.
+- Testing the app without real data: serve the folder locally with an empty `admin/config.js` and the
+  app runs on built-in demo data.
+- If prices or gallery change a lot, the daily `refresh-static` job updates `index.html`; run it by hand
+  from GitHub → Actions if you need it sooner.

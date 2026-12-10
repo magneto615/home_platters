@@ -358,18 +358,17 @@
     { id: "archived", label: "Archived", match: (r) => r.status === "archived" },
     { id: "all",      label: "All",      match: (r) => r.status !== "archived" },
   ];
-  const PLATTERS = ['9" Round', '11" Round', '14" x 11" Wavy', '15" x 11" Rectangle', '15" x 11" Oval'];
-  const PLATTER_LABELS = { "9in-round": '9" Round', "11in-round": '11" Round', "14x11-wavy": '14" x 11" Wavy',
-    "15x11-rectangle": '15" x 11" Rectangle', "15x11-oval": '15" x 11" Oval' };
-  const STAND_LABELS = { small: "Small stand", large: "Large stand", none: "No stand" };
+  // used only until the live product and stand names load from Edit Website
+  const PLATTERS = ['9" Plate', '11" Plate', '15" x 11" Oval', '15" x 11" Rectangle', '14" x 11" Wavy'];
+  const STANDS = ["Small Plate Stand", "Large Platter Stand"];
 
   // ---------- helpers ----------
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const safeUrl = (u) => /^https:\/\//i.test(u || "") || /^\/images\//.test(u || "") ? u : null;
-  const platterLabel = (p) => PLATTER_LABELS[p] || p || "";
-  const standLabel = (s) => STAND_LABELS[(s || "").toLowerCase()] || s || "";
+  const platterLabel = (p) => p || "";
+  const standLabel = (s) => (s === "none" ? "No stand" : s || "");
   // payment label on order cards: Paid / Part paid $x of $y / Invoice sent / Unpaid
   // payment label on every order card (cash, card and Stripe payments all count):
   //   Paid (paid in full) green · Unpaid (an open invoice) red · Partial (some paid, no open invoice) amber
@@ -383,26 +382,24 @@
     return `<span class="pay-tag pt-none">Not invoiced</span>`;
   }
   // Editable platter / stand on an order: choices come from Edit Website (products & add-ons)
-  let liveChoices = null;
+  let liveChoices = null, choicesLoading = null;
   function loadChoices() {
-    if (liveChoices || !api.prices) return;
+    if (choicesLoading || !api.prices) return choicesLoading || Promise.resolve();
     liveChoices = { platters: [], stands: [] };
-    api.prices().then((d) => {
+    return (choicesLoading = api.prices().then((d) => {
       liveChoices.platters = d.products.flatMap((p) => (p.options && p.options.length ? p.options : [p.name]));
       liveChoices.stands = d.addons.map((a) => a.name);
       if (route()) { document.querySelectorAll("select[data-field=platter], select[data-field=stand]").forEach((el) => {
         const r = rows.find((x) => x.id === route()); if (!r) return;
         const f = el.dataset.field; el.outerHTML = choiceSelect(f, r[f], f === "platter" ? platterChoices() : standChoices(), f === "platter" ? platterLabel : standLabel);
       }); }
-    }).catch(() => {});
+    }).catch(() => {}));
   }
   const platterChoices = () => (liveChoices && liveChoices.platters.length ? liveChoices.platters : PLATTERS);
-  const standChoices = () => (liveChoices && liveChoices.stands.length ? liveChoices.stands : ["Small Plate Stand", "Large Platter Stand"]).concat(["none"]);
+  const standChoices = () => (liveChoices && liveChoices.stands.length ? liveChoices.stands : STANDS).concat(["none"]);
   function choiceSelect(field, current, choices, label) {
     const cur = current || "", list = choices.slice();
-    const lc = (x) => String(x || "").toLowerCase();
-    // older orders saved short codes ("large", "15x11-oval"): match them to today's names
-    const same = (c) => c === cur || label(c) === label(cur) || (cur.length < 8 && lc(c).startsWith(lc(cur)));
+    const same = (c) => c === cur;
     if (cur && !list.some(same)) list.unshift(cur); // keep a value that no longer exists visible
     let picked = false; const sel = (c) => { if (picked || !cur || !same(c)) return false; picked = true; return true; };
     return `<select class="row-select" data-field="${field}" aria-label="${field}">
@@ -410,6 +407,13 @@
       ${list.map((c) => `<option value="${esc(c)}" ${sel(c) ? "selected" : ""}>${esc(c === "none" ? "No stand" : label(c))}</option>`).join("")}</select>`;
   }
   const money = (n) => n == null || n === "" ? "" : "$" + Number(n).toFixed(Number(n) % 1 ? 2 : 0);
+  // tracking link for the right carrier, guessed from the number's format (UPS 1Z…, FedEx 12/15 digits or 96…, else USPS)
+  function trackUrl(code) {
+    const t = String(code || "").replace(/\s+/g, ""), e = encodeURIComponent(t);
+    if (/^1Z/i.test(t)) return "https://www.ups.com/track?tracknum=" + e;
+    if (/^(\d{12}|\d{15}|96\d{18,20})$/.test(t)) return "https://www.fedex.com/fedextrack/?trknbr=" + e;
+    return "https://tools.usps.com/go/TrackConfirmAction?tLabels=" + e;
+  }
   function relDate(iso) {
     const d = new Date(iso), now = new Date(), mins = (now - d) / 60000;
     if (mins < 1) return "now";
@@ -607,20 +611,20 @@
     const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
     let rows = [
       { id: "d1", created_at: ago(2), source: "website", name: "Sarah Mitchell", email: "sarah@example.com", phone: null,
-        address: "42 Maple Lane, Montclair, NJ", platter: "15x11-oval", stand: "large",
+        address: "42 Maple Lane, Montclair, NJ", platter: '15" x 11" Oval', stand: "Large Platter Stand",
         message: "Hi! We just closed on our first house and I'd love a platter as a surprise for my husband. Our anniversary is Dec 20 — is that possible?",
         photos: ["/images/smiths.jpg"], status: "new", is_read: false, price: null, tracking: null, notes: null, email_unread: true },
       { id: "d2", created_at: ago(26), source: "instagram", name: "The Okafor Family", email: "okafor@example.com", phone: "201-555-0144",
-        address: "", platter: "11in-round", stand: "small", message: "Saw your post! Housewarming gift for my sister.",
+        address: "", platter: '11" Plate', stand: "Small Plate Stand", message: "Saw your post! Housewarming gift for my sister.",
         photos: [], status: "new", is_read: true, price: null, tracking: null, notes: null },
       { id: "d3", created_at: ago(80), source: "website", name: "Dan Reyes", email: "dan@example.com", phone: null,
-        address: "9 Harbor View Rd, Sea Girt, NJ", platter: "14x11-wavy", stand: "none", message: "Beach house please, include the dock if you can.",
+        address: "9 Harbor View Rd, Sea Girt, NJ", platter: '14" x 11" Wavy', stand: "none", message: "Beach house please, include the dock if you can.",
         photos: ["/images/fries.jpg"], status: "painting", is_read: true, price: 150, tracking: null, notes: "Include dock + boat" },
       { id: "d4", created_at: ago(200), source: "website", name: "Linda Park", email: "linda@example.com", phone: null,
-        address: "", platter: "9in-round", stand: "small", message: "Wedding gift.", photos: [], status: "shipped", is_read: true,
+        address: "", platter: '9" Plate', stand: "Small Plate Stand", message: "Wedding gift.", photos: [], status: "shipped", is_read: true,
         price: 120, tracking: "9400111899223857264837", notes: null },
       { id: "d5", created_at: ago(600), source: "website", name: "Tom Bartlett", email: "tom@example.com", phone: null,
-        address: "21 Cobblestone Road", platter: "15x11-rectangle", stand: "large", message: "Our colonial!", photos: ["/images/bartletts.jpg"],
+        address: "21 Cobblestone Road", platter: '15" x 11" Rectangle', stand: "Large Platter Stand", message: "Our colonial!", photos: ["/images/bartletts.jpg"],
         status: "delivered", is_read: true, price: 170, tracking: null, notes: "Loved it" },
     ];
     const demoMail = {};
@@ -1323,7 +1327,7 @@
     const mail = r.email ? `mailto:${encodeURIComponent(r.email)}?subject=${subject}&body=${greeting}` : null;
     const tel = r.phone ? "tel:" + r.phone.replace(/[^\d+]/g, "") : null;
     const map = r.address ? "https://maps.apple.com/?q=" + encodeURIComponent(r.address) : null;
-    const track = r.tracking ? "https://tools.usps.com/go/TrackConfirmAction?tLabels=" + encodeURIComponent(r.tracking) : null;
+    const track = r.tracking ? trackUrl(r.tracking) : null;
     const flow = STATUSES.filter((s) => s.id !== "archived");
     const idx = flow.findIndex((s) => s.id === r.status);
     const photos = (Array.isArray(r.photos) ? r.photos : [])
@@ -1514,20 +1518,31 @@
           <label class="field"><span>Came from</span><select class="input" name="source">
             <option value="instagram">Instagram</option><option value="email">Email</option>
             <option value="in person">In person</option><option value="other">Other</option></select></label>
-          <label class="field"><span>Platter</span><select class="input" name="platter"><option value="">Not decided</option>
-            ${PLATTERS.map((p) => `<option>${esc(p)}</option>`).join("")}</select></label>
+          <label class="field"><span>Shipping address</span><input class="input" name="address" autocomplete="off"></label>
+          <label class="field"><span>Platter</span><select class="input" name="platter"></select></label>
+          <label class="field"><span>Stand</span><select class="input" name="stand"></select></label>
+          <label class="field"><span>Price ($)</span><input class="input" name="price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Optional"></label>
           <label class="field"><span>Details</span><textarea class="input" name="message"></textarea></label>
         </div>
         <button class="btn" type="submit">Add order</button>
         <button class="link-btn" type="button" data-cancel>Cancel</button>
       </form>`;
     document.body.appendChild(bg);
+    // platter and stand lists match the products and add-ons in Edit Website
+    const fillChoices = () => {
+      const pf = bg.querySelector("[name=platter]"), sf = bg.querySelector("[name=stand]"), pv = pf.value, sv = sf.value;
+      pf.innerHTML = `<option value="">Not decided</option>` + platterChoices().map((p) => `<option>${esc(p)}</option>`).join("");
+      sf.innerHTML = `<option value="">Not chosen</option>` + standChoices().map((c) => `<option value="${esc(c)}">${esc(standLabel(c))}</option>`).join("");
+      pf.value = pv; sf.value = sv;
+    };
+    fillChoices(); loadChoices().then(fillChoices);
     const close = () => bg.remove();
     bg.addEventListener("click", (e) => { if (e.target === bg || e.target.closest("[data-cancel]")) close(); });
     bg.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = Object.fromEntries(new FormData(e.target));
       for (const k in fd) fd[k] = fd[k].trim() || null;
+      if (fd.price != null) fd.price = Math.max(0, Number(fd.price)) || null;
       e.target.querySelector(".btn").disabled = true;
       try {
         const r = await api.insert({ ...fd, status: "new", is_read: true });

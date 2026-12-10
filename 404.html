@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Page Not Found - Home Painted Platters</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=4">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500&family=Great+Vibes&family=Montserrat:wght@300;400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --cream: #F8F6F3;
+            --beige: #E8E3DD;
+            --soft-black: #2B2B2B;
+            --charcoal: #3C3C3C;
+            --warm-gray: #8B8680;
+            --accent-gold: #B8875B;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Montserrat', sans-serif;
+            background: var(--cream);
+            color: var(--soft-black);
+            line-height: 1.7;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 2rem 16px;
+        }
+        .card {
+            max-width: 600px;
+            width: 100%;
+            text-align: center;
+            background: white;
+            padding: 3.5rem 3rem;
+            border-radius: 2px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .logo img { height: 80px; width: auto; margin-bottom: 1.5rem; }
+        .script {
+            font-family: 'Great Vibes', cursive;
+            font-size: 2.4rem;
+            color: var(--accent-gold);
+            line-height: 1.2;
+        }
+        h1 {
+            font-family: 'Cormorant Garamond', serif;
+            font-weight: 400;
+            font-size: 2.4rem;
+            margin: 0.25rem 0 1rem;
+        }
+        p { font-size: 1.05rem; color: var(--charcoal); margin-bottom: 1.5rem; }
+        .photo {
+            width: 100%;
+            aspect-ratio: 1200 / 630;
+            object-fit: cover;
+            border-radius: 2px;
+            margin: 0.5rem 0 1.75rem;
+        }
+        .cta {
+            display: inline-block;
+            padding: 1rem 2.5rem;
+            background: var(--soft-black);
+            color: var(--cream);
+            text-decoration: none;
+            border: 2px solid var(--soft-black);
+            font-size: 0.85rem;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            transition: all 0.3s ease;
+            border-radius: 2px;
+        }
+        .cta:hover { background: transparent; color: var(--soft-black); }
+        .links { margin-top: 1.75rem; font-size: 0.9rem; letter-spacing: 1px; }
+        .links a { color: var(--accent-gold); text-decoration: none; margin: 0 0.6rem; white-space: nowrap; }
+        .links a:hover { text-decoration: underline; }
+        @media (max-width: 640px) {
+            .card { padding: 2.5rem 1.5rem; }
+            h1 { font-size: 2rem; }
+            .script { font-size: 2rem; }
+            .logo img { height: 60px; }
+            p { font-size: 1rem; }
+        }
+    </style>
+</head>
+<body>
+    <main class="card">
+        <a class="logo" href="/"><img src="/images/logo.png" alt="Home Painted Platters"></a>
+        <div class="script">Oops!</div>
+        <h1>This page wasn't found</h1>
+        <p>The link may be old or mistyped. Let's get you back to the platters.</p>
+        <img class="photo" src="/images/social-share.jpg" alt="Three hand-painted home portrait platters on stands">
+        <a class="cta" href="/">Back to home</a>
+        <div class="links">
+            <a href="/#gallery">Gallery</a>
+            <a href="/#pricing">Pricing</a>
+            <a href="/#contact">Order</a>
+        </div>
+    </main>
+</body>
+</html>

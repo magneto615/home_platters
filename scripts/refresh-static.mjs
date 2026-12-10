@@ -157,7 +157,7 @@ const [products, addons, gallery, settingsRows] = await Promise.all([
   get("site_products?select=*&visible=eq.true&order=sort.asc,name.asc"),
   get("site_addons?select=*&visible=eq.true&order=sort.asc,name.asc"),
   get("site_gallery?select=*&visible=eq.true&order=sort.asc"),
-  get("site_settings?select=*&id=eq.1"),
+  get("site_settings?select=banner_text,lead_time,hero_image_url&id=eq.1"),
 ]);
 if (!products.length) throw new Error("No products returned; refusing to overwrite the page.");
 

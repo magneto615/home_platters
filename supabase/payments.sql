@@ -107,3 +107,9 @@ drop trigger if exists payment_status on public.payments;
 create trigger payment_status after insert or update of inquiry_id on public.payments for each row execute function public.on_payment_status();
 drop trigger if exists tracking_status on public.inquiries;
 create trigger tracking_status before update of tracking on public.inquiries for each row execute function public.on_tracking_status();
+
+-- Only the database (triggers) and server functions may run the status helpers; never the public API.
+revoke execute on function public.advance_status(uuid, text), public.on_invoice_status(),
+  public.on_payment_status(), public.on_tracking_status() from public, anon, authenticated;
+grant execute on function public.advance_status(uuid, text) to service_role;
+create index if not exists payments_invoice_id_idx on public.payments (invoice_id);

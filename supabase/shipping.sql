@@ -41,3 +41,7 @@ update public.site_settings set
     {"match": "15|14|oval|rect|wavy|large", "label": "Large box (15\" x 11\" platter)", "length": 18, "width": 14, "height": 5, "weight_lb": 5}
   ]'::jsonb)
 where id = 1;
+
+-- The public website key may read only the website's own settings (never ship_from, alert emails, etc.).
+revoke select, insert, update, references on public.site_settings from anon;
+grant select (id, banner_text, lead_time, hero_image_url, updated_at) on public.site_settings to anon;
