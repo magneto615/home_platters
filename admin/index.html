@@ -447,6 +447,27 @@
         }
         return data;
       },
+      // ----- invoices & payments -----
+      async money(inquiryId) {
+        const [i, p] = await Promise.all([
+          sb.from("invoices").select("*").eq("inquiry_id", inquiryId).order("created_at"),
+          sb.from("payments").select("*").eq("inquiry_id", inquiryId).order("paid_at"),
+        ]);
+        if (i.error) throw i.error; if (p.error) throw p.error;
+        return { invoices: i.data, payments: p.data };
+      },
+      async addPayment(row) { const { data, error } = await sb.from("payments").insert(row).select().single(); if (error) throw error; return data; },
+      async removePayment(id) { const { error } = await sb.from("payments").delete().eq("id", id); if (error) throw error; },
+      async voidInvoice(id) { const { error } = await sb.from("invoices").update({ status: "void" }).eq("id", id); if (error) throw error; },
+      async pay(body) {
+        const { data, error } = await sb.functions.invoke("pay", { body });
+        if (error) { let msg = "Couldn't reach Stripe. Try again."; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
+        return data;
+      },
+      async prices() {
+        const [p, a] = await Promise.all([sb.from("site_products").select("name,price,options"), sb.from("site_addons").select("name,price")]);
+        return { products: p.data || [], addons: a.data || [] };
+      },
       async manageUsers(body) {
         const { data, error } = await sb.functions.invoke("manage-users", { body });
         if (error) {
@@ -527,6 +548,7 @@
         status: "delivered", is_read: true, price: 170, tracking: null, notes: "Loved it" },
     ];
     const demoMail = {};
+    const demoMoney = { invoices: [], payments: [] };
     const demoSite = {
       site_products: [
         { id: "p1", sort: 10, name: '9" Plate', price: 105, price_suffix: "", tagline: null, description: "Charming compact size for smaller spaces", options: [], shipping_size: "8", sold_out: false, visible: true },
@@ -578,9 +600,22 @@
         }
         return out;
       },
+      async money(id) { return { invoices: (demoMoney.invoices).filter((x) => x.inquiry_id === id), payments: demoMoney.payments.filter((x) => x.inquiry_id === id) }; },
+      async addPayment(row) { const r = { ...row, id: "p" + Date.now(), paid_at: row.paid_at || new Date().toISOString() }; demoMoney.payments.push(r); return r; },
+      async removePayment(id) { demoMoney.payments = demoMoney.payments.filter((x) => x.id !== id); },
+      async voidInvoice(id) { const i = demoMoney.invoices.find((x) => x.id === id); if (i) i.status = "void"; },
+      async pay(body) { return body.action === "status" ? { key: true, webhook: true, account: "Home Painted Platters" } : { ok: true }; },
+      async prices() { return { products: [{ name: "Large Platter", price: 150, options: ['15" x 11" Oval', '15" x 11" Rectangle'] }, { name: '11" Plate', price: 130, options: [] }], addons: [{ name: "Large Platter Stand", price: 20 }, { name: "Small Plate Stand", price: 15 }] }; },
       async gmail(body) {
         await new Promise((r) => setTimeout(r, 400));
         if (body.action === "status") return { configured: true, connected: true, email: "order@homepaintedplatters.com", last_sync_at: new Date().toISOString() };
+        if (body.action === "send_invoice") {
+          const total = body.items.reduce((a, i) => a + Number(i.amount), 0), number = 1000 + demoMoney.invoices.length + 1;
+          demoMoney.invoices.push({ id: "i" + Date.now(), number, inquiry_id: body.inquiry_id, items: body.items, total, amount_due: body.amount_due, kind: body.kind, status: "sent", created_at: new Date().toISOString() });
+          const m = { id: "m" + Date.now(), date: new Date().toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: `Invoice HPP-${number}`, text: `Invoice HPP-${number}: $${Number(body.amount_due).toFixed(2)} due`, attachments: [], outgoing: true };
+          (demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || []).push(m);
+          return { ok: true, message: m, invoice: { number } };
+        }
         if (body.action === "thread") {
           demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || [
             { id: "m1", date: new Date(Date.now() - 86400e3).toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: "We received your inquiry", text: "Hi Sarah,\n\nThank you so much for reaching out about a hand-painted platter! I've received your inquiry and will be in touch soon.\n\nWarmly,\nEleni", attachments: [], outgoing: true },
@@ -1162,6 +1197,7 @@
     const sameOrder = detailShownFor === id;
     const keepY = sameOrder ? window.scrollY : 0;
     const oldThread = sameOrder && $("thread-list") ? $("email-thread").innerHTML : null;
+    const oldMoney = sameOrder && $("money-box") ? $("money-box").innerHTML : null;
     const oldReply = sameOrder && $("reply-text") ? $("reply-text").value : "";
     detailShownFor = id;
     if (!r.is_read) { r.is_read = true; api.update(r.id, { is_read: true }).catch(() => {}); updateBadge(); }
@@ -1214,6 +1250,9 @@
 
         ${canReview ? `<div class="tools"><button class="tool-btn" data-review>${reviewLabel(r)}</button></div>` : ""}
 
+        <div class="section-title" id="money-title">Payments</div>
+        <div id="money-box">${sameOrder && oldMoney ? oldMoney : `<div class="mail-loading"><span class="spin"></span>Loading…</div>`}</div>
+
         ${r.email ? `<div class="section-title">Emails</div><div id="email-thread" data-inquiry="${esc(r.id)}"><div class="mail-loading"><span class="spin"></span>Loading emails…</div></div>` : ""}
 
         <div class="section-title">Details</div>
@@ -1234,6 +1273,7 @@
       if ($("reply-text")) $("reply-text").value = oldReply;
       window.scrollTo(0, keepY);
     } else if (r.email) loadThread(r.id);
+    if (window.HPP_MONEY) window.HPP_MONEY.load(r);
     if (r.email_unread) { r.email_unread = false; updateBadge(); }
   }
 
@@ -1421,7 +1461,7 @@
     else showLogin();
   })();
 
-  window.HPP_ADMIN = { api, esc, toast, money, $, rerender: render, rows: () => rows };
+  window.HPP_ADMIN = { api, esc, toast, money, $, platterLabel, standLabel, rerender: render, rows: () => rows, reloadThread: (id) => { if (route() === id) loadThread(id); } };
 
   if ("serviceWorker" in navigator) {
     // When a new version of the app installs, reload once so it shows right away.
@@ -1445,6 +1485,7 @@
 <script src="/admin/site-admin.js"></script>
 <script src="/admin/stage-local.js"></script>
 <script src="/admin/sketch-local.js"></script>
+<script src="/admin/payments-ui.js"></script>
 <script src="/admin/push.js"></script>
 <script src="/admin/stats-admin.js"></script>
 </body>

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Thank you - Home Painted Platters</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=4">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Montserrat:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; font-family: 'Montserrat', sans-serif; background: #F8F6F3; color: #2C2C2C; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center; padding: 2rem; box-sizing: border-box; text-align: center; line-height: 1.6; }
+  .box { max-width: 440px; }
+  img.logo { width: 220px; max-width: 70%; margin-bottom: 1.2rem; }
+  h1 { font-family: 'Cormorant Garamond', serif; font-weight: 500; font-size: 2.2rem; margin: 0 0 .6rem; }
+  p { color: #4A4A4A; margin: 0 0 1rem; }
+  .spin { width: 28px; height: 28px; border: 3px solid #E8E4DF; border-top-color: #A8742A; border-radius: 50%; margin: 1rem auto; animation: s 1s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  a.btn { display: inline-block; margin-top: .6rem; padding: .9rem 1.8rem; background: #2C2C2C; color: #fff; text-decoration: none; letter-spacing: 2px; font-size: .85rem; text-transform: uppercase; }
+  .muted { font-size: .85rem; color: #8B8680; }
+</style>
+</head>
+<body>
+<div class="box">
+  <img class="logo" src="/images/email-logo-v2.png" alt="Home Painted Platters">
+  <h1>Thank you!</h1>
+  <p id="t">Your payment was received.</p>
+  <p class="muted">A receipt from Stripe is on its way to your email. Eleni will be in touch with next steps.</p>
+  <a class="btn" href="/">Back to the website</a>
+</div>
+<script>
+  var n = new URLSearchParams(location.search).get('i');
+  if (n && /^\d+$/.test(n)) document.getElementById('t').textContent = 'Your payment for invoice HPP-' + n + ' was received.';
+</script>
+</body>
+</html>

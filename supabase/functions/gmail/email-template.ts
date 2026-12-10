@@ -42,6 +42,25 @@ const DARK_CSS = `
   [data-ogsb] .hpp-btn { background:#C9A56D !important; }
 `;
 
+// Invoice email: message, itemized table, amount due and a "Pay by card" button (Stripe).
+export function invoiceHtml(o) {
+  const m = (n) => "$" + Number(n).toFixed(2);
+  const row = (l, r, style = "") => `<tr><td class="hpp-text" style="padding:9px 0;border-bottom:1px solid #EFEBE6;font-size:15px;color:#3C3C3C;${style}">${escapeHtml(l)}</td>
+    <td class="hpp-text" align="right" style="padding:9px 0;border-bottom:1px solid #EFEBE6;font-size:15px;color:#3C3C3C;white-space:nowrap;${style}">${r}</td></tr>`;
+  const table = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:Helvetica,Arial,sans-serif;margin:6px 0 4px;">
+      ${o.items.map((i) => row(i.label, m(i.amount))).join("")}
+      ${row("Total", m(o.total), "font-weight:bold;")}
+      ${o.amount_due !== o.total ? row(o.dueLabel, m(o.amount_due), "font-weight:bold;color:#8C6A3E;border-bottom:0;") : ""}
+    </table>`;
+  const body = `${messageToHtml(o.message)}
+    <div style="text-align:center;font-family:Georgia,'Times New Roman',serif;font-size:22px;margin:8px 0 2px;">Invoice</div>
+    <div class="hpp-muted" style="text-align:center;font-size:12px;color:#8A8178;margin-bottom:10px;">No. HPP-${o.number} · ${escapeHtml(o.date)}</div>
+    ${table}
+    ${o.note ? `<p class="hpp-muted" style="margin:12px 0 0;font-size:13px;color:#8A8178;">${escapeHtml(o.note)}</p>` : ""}`;
+  return autoReplyHtml("", o.subject, { label: `Pay ${m(o.amount_due)} by card`, href: o.payUrl }, `Invoice HPP-${o.number}: ${m(o.amount_due)} due`)
+    .replace('<p style="margin:0 0 18px;"></p>', body);
+}
+
 // button: the gold button under the message; preheader: the preview line mail apps show
 export function autoReplyHtml(text, subject, button = { label: "See our work", href: `${SITE}/#gallery` },
   preheader = "Thank you for reaching out to Home Painted Platters.") {

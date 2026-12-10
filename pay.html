@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Payment - Home Painted Platters</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=4">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Montserrat:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; font-family: 'Montserrat', sans-serif; background: #F8F6F3; color: #2C2C2C; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center; padding: 2rem; box-sizing: border-box; text-align: center; line-height: 1.6; }
+  .box { max-width: 440px; }
+  img.logo { width: 220px; max-width: 70%; margin-bottom: 1.2rem; }
+  h1 { font-family: 'Cormorant Garamond', serif; font-weight: 500; font-size: 2.2rem; margin: 0 0 .6rem; }
+  p { color: #4A4A4A; margin: 0 0 1rem; }
+  .spin { width: 28px; height: 28px; border: 3px solid #E8E4DF; border-top-color: #A8742A; border-radius: 50%; margin: 1rem auto; animation: s 1s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  a.btn { display: inline-block; margin-top: .6rem; padding: .9rem 1.8rem; background: #2C2C2C; color: #fff; text-decoration: none; letter-spacing: 2px; font-size: .85rem; text-transform: uppercase; }
+  .muted { font-size: .85rem; color: #8B8680; }
+</style>
+</head>
+<body>
+<div class="box">
+  <img class="logo" src="/images/email-logo-v2.png" alt="Home Painted Platters">
+  <div id="msg">
+    <h1>One moment…</h1>
+    <div class="spin"></div>
+    <p class="muted">Taking you to the secure payment page (Stripe).</p>
+  </div>
+</div>
+<script>
+(async function () {
+  var msg = document.getElementById('msg');
+  var q = new URLSearchParams(location.search), t = q.get('t') || '';
+  function show(title, text, retry) {
+    msg.innerHTML = '<h1>' + title + '</h1><p>' + text + '</p>' + (retry ? '<a class="btn" href="' + location.pathname + '?t=' + encodeURIComponent(t) + '">Try again</a>' : '') +
+      '<p class="muted" style="margin-top:1.5rem">Questions? <a href="mailto:order@homepaintedplatters.com" style="color:inherit">order@homepaintedplatters.com</a></p>';
+  }
+  if (q.get('cancelled')) { show('Payment not completed', 'No charge was made. You can pay whenever you\'re ready.', true); return; }
+  try {
+    var res = await fetch('https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/pay', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'checkout', token: t })
+    });
+    var d = await res.json();
+    if (d.url) { location.replace(d.url); return; }
+    if (d.paid) { show('Already paid', 'Invoice HPP-' + d.number + ' has been paid. Thank you!', false); return; }
+    show('Something went wrong', d.error || 'Please try again in a minute.', true);
+  } catch (e) { show('Something went wrong', 'Please check your connection and try again.', true); }
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /thank-you.html
+Disallow: /pay.html
+Disallow: /paid.html
 Disallow: /admin/
 
 Sitemap: https://www.homepaintedplatters.com/sitemap.xml

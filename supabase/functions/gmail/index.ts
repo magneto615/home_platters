@@ -11,7 +11,7 @@
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PUSH_SECRET
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { autoReplyHtml } from "./email-template.ts";
+import { autoReplyHtml, invoiceHtml } from "./email-template.ts";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -610,6 +610,44 @@ Deno.serve(async (req) => {
       }
 
       // "Ask for a review": designed email with a button to the Google review page
+      // Invoice with a "Pay by card" button (Stripe, via homepaintedplatters.com/pay.html)
+      case "send_invoice": {
+        const items = (Array.isArray(body.items) ? body.items : []).slice(0, 20)
+          .map((i: Dict) => ({ label: String(i.label ?? "").trim().slice(0, 120), amount: Math.round(Number(i.amount) * 100) / 100 }))
+          .filter((i: Dict) => i.label && Number.isFinite(i.amount));
+        const total = Math.round(items.reduce((a: number, i: Dict) => a + i.amount, 0) * 100) / 100;
+        const due = Math.round(Number(body.amount_due) * 100) / 100;
+        const kind = ["full", "deposit", "balance", "custom"].includes(body.kind) ? body.kind : "full";
+        if (!items.length || total <= 0) return json({ error: "Add at least one line with a price." }, 400);
+        if (!(due > 0) || due > total + 0.001) return json({ error: "The amount due must be more than $0 and not more than the total." }, 400);
+        const { data: inq } = await admin.from("inquiries").select("id,email,name,platter").eq("id", body.inquiry_id).maybeSingle();
+        if (!inq?.email) return json({ error: "This order has no email address." }, 400);
+        const { data: inv, error: ie } = await admin.from("invoices")
+          .insert({ inquiry_id: inq.id, items, total, amount_due: due, kind, note: body.note ? String(body.note).slice(0, 400) : null })
+          .select("id,number,token,created_at").single();
+        if (ie || !inv) return json({ error: "Couldn't create the invoice." }, 500);
+        const s = await settings();
+        const first = niceFirstName(inq.name);
+        const dueLabel = kind === "deposit" ? "Deposit due now" : kind === "balance" ? "Balance due now" : "Due now";
+        const m = (n: number) => "$" + n.toFixed(2);
+        const message = String(body.message ?? "").trim() || `Hi ${first},\n\nHere's your invoice. You can pay securely by card, Apple Pay or Google Pay with the button below.\n\nThank you!\nEleni`;
+        const payUrl = `https://www.homepaintedplatters.com/pay.html?t=${inv.token}`;
+        const date = new Date(inv.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
+        const subject = `Invoice HPP-${inv.number} from Home Painted Platters`;
+        const text = `${message}\n\nInvoice HPP-${inv.number} · ${date}\n` + items.map((i: Dict) => `${i.label}: ${m(i.amount)}`).join("\n") +
+          `\nTotal: ${m(total)}` + (due !== total ? `\n${dueLabel}: ${m(due)}` : "") + (body.note ? `\n\n${body.note}` : "") + `\n\nPay by card: ${payUrl}`;
+        const convo = await conversation(token, auth.email, inq.email.toLowerCase());
+        const last = convo[convo.length - 1];
+        const sent = await sendMail(token, {
+          fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: inq.email,
+          subject, body: text, threadId: last?.threadId, inReplyTo: last?.messageId || undefined,
+          html: invoiceHtml({ number: inv.number, date, items, total, amount_due: due, dueLabel, note: body.note ? String(body.note) : "", message, payUrl, subject }),
+        });
+        const full = await gmail(token, `messages/${sent.id}?format=full`);
+        await admin.from("inquiries").update({ last_email_at: new Date().toISOString(), price: total }).eq("id", inq.id);
+        return json({ ok: true, message: parseMessage(full, auth.email), invoice: { id: inv.id, number: inv.number } });
+      }
+
       case "review_request": {
         const s = await settings();
         const link = String(s.review_link ?? "").trim();
