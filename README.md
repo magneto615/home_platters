@@ -39,12 +39,12 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 | `payments-ui.js` | Payments tab: invoices (deposit and final, discounts, NJ sales tax, PDF copies), cash payments, history and balance. |
 | `shipping-ui.js` | Shipping tab: EasyPost rates (USPS / UPS / FedEx), buy / void 4×6 labels, email the tracking link, box presets. |
 | `stage-local.js` | "Place on linen" photo staging, run entirely on the phone. |
-| `sketch-local.js` | "Make a sketch" line-drawing tool, run entirely on the phone. |
+| `sketch-local.js` | "Make a sketch": pick an order photo (or one from the phone), crop to the house, choose Detail (Low / Medium / High) and optional extra instructions; ChatGPT (OpenAI image model, via the `sketch-ai` function) draws a clean black line drawing to trace onto a platter. About 5–7¢ per sketch. Save / share / print the PNG. In demo mode it makes a rough on-device outline marked "DEMO". Opened with `HPP_SKETCH.open(photos, { start })`. |
 | `stats-admin.js` | Stats screen. |
 | `push.js` | Phone notifications. |
 | `sw.js` | Offline helper. **Bump `CACHE` (e.g. `hpp-admin-v64` → `v65`) after changing any app file** so phones pick up the new version. |
 | `config.js` | Public database address and public key. |
-| `vendor/` | ONNX Runtime Web (MIT) and the two on-phone models: `isnet-q8.onnx` (background removal, Apache-2.0) and `sketch-lines-512.onnx` ("Informative Drawings", MIT). They download once and stay in the phone's cache. |
+| `vendor/` | ONNX Runtime Web (MIT) and the on-phone background-removal model `isnet-q8.onnx` (Apache-2.0) used by "Place on linen". It downloads once and stays in the phone's cache. (`sketch-lines-512.onnx` is no longer used and can be deleted.) |
 
 Order statuses: **New → Invoiced → Painting → Shipped → Delivered** (+ Archived). The internal id for
 "Invoiced" is `quoted`. Status moves forward automatically (never backward, archived orders untouched):
@@ -99,11 +99,14 @@ here; the real values live only in the database.
 | `gmail` | Connects the order@ mailbox: email threads in each order, replies with attachments, the automatic "inquiry received" email, review requests, invoice emails with PDF (`email-template.ts`, `invoice-pdf.ts`), backups and the inquiries Sheet | App: yes. `/oauth`: one-time state. `/sync`: secret header |
 | `pay` | Stripe: Checkout for "Pay by card", the payment webhook, syncing Stripe invoices and attaching them to orders | Checkout and webhook: public (signed). Others: yes |
 | `ship` | EasyPost: rates, labels, voiding, trackers and the delivery webhook | Webhook: public (signed). Others: yes |
+| `sketch-ai` | "Make a sketch": sends the cropped house photo to OpenAI's image edit API and returns the line drawing (PNG). Answers `{error:"no_key"}` until `OPENAI_API_KEY` is set | Yes |
 
 **Function secrets** (Dashboard → Edge Functions → Secrets; never stored in this repo):
 `PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
 `STRIPE_SECRET_KEY` (restricted key: Checkout Sessions write, Webhook Endpoints write, Invoices read,
-Customers read), `EASYPOST_API_KEY`. The Stripe and EasyPost webhooks create themselves and keep their
+Customers read), `EASYPOST_API_KEY`, `OPENAI_API_KEY` (for "Make a sketch"; create it at platform.openai.com → API keys and add
+billing credit). Optional: `OPENAI_IMAGE_MODEL` (default `gpt-image-2`; e.g. `gpt-image-2.5-flare` or `gpt-image-1-mini`
+to try a newer or cheaper model) and `OPENAI_IMAGE_QUALITY` (default `medium`; `low` is cheaper, `high` about 4× the cost). The Stripe and EasyPost webhooks create themselves and keep their
 signing secrets in `stripe_config` / `easypost_config`.
 
 **Keys**: the public key in `admin/config.js` and `js/site-content.js` is meant to be public; data is
@@ -152,7 +155,7 @@ Platters – Inquiries" Google Sheet in order@'s Drive.
 - Pushing to `main` publishes the website and app within about a minute (GitHub Pages).
 - After changing any app file, bump `CACHE` in `admin/sw.js`.
 - Server functions deploy through Supabase (CLI: `supabase functions deploy <name>`; `submit-inquiry`,
-  `send-push`, `gmail`, `pay` and `ship` use `--no-verify-jwt` and check access themselves). `gmail`
+  `send-push`, `gmail`, `pay`, `ship` and `sketch-ai` use `--no-verify-jwt` and check access themselves). `gmail`
   needs all three of its files.
 - Testing the app without real data: serve the folder locally with an empty `admin/config.js` and the
   app runs on built-in demo data.
