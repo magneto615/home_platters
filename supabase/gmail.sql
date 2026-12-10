@@ -96,3 +96,38 @@ $cron$);
 
 -- Google Sheet copy of every inquiry (created in the order@ Google Drive by the app)
 alter table public.gmail_auth add column if not exists sheet_id text;
+
+-- Order files backed up to Google Drive (order@'s Drive, "Home Painted Platters – Order backups").
+-- One folder per order: order-details.json, photos, sketches, invoice PDFs and shipping labels. Not emails.
+alter table public.gmail_auth add column if not exists drive_backup_folder_id text;
+alter table public.gmail_auth add column if not exists drive_backup_at timestamptz;
+alter table public.gmail_auth add column if not exists drive_backup_summary jsonb;
+alter table public.gmail_auth add column if not exists drive_backup_error text;
+alter table public.gmail_auth add column if not exists drive_backup_running_at timestamptz;
+
+create table if not exists public.order_backups (
+  inquiry_id      uuid primary key references public.inquiries(id) on delete cascade,
+  folder_id       text not null,          -- the order's Drive folder
+  details_file_id text,                   -- its order-details.json
+  details_hash    text,                   -- rewritten only when this changes
+  updated_at      timestamptz not null default now()
+);
+create table if not exists public.order_backup_files (
+  source        text primary key,         -- 'inquiry-photos:<path>', 'invoices:<path>', 'label:<shipment id>', 'url:<url>'
+  inquiry_id    uuid,
+  drive_file_id text not null,            -- 'missing' if the file was already gone from storage
+  backed_up_at  timestamptz not null default now()
+);
+alter table public.order_backups enable row level security;        -- no policies: server functions only
+alter table public.order_backup_files enable row level security;
+revoke all on public.order_backups, public.order_backup_files from anon, authenticated;
+
+-- Copy new order files to Drive every hour (each run does up to ~100 s of uploads and carries on next time)
+select cron.unschedule('drive-backup') where exists (select 1 from cron.job where jobname = 'drive-backup');
+select cron.schedule('drive-backup', '37 * * * *', $cron$
+  select net.http_post(
+    url     := 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/gmail/sync',
+    body    := '{"action":"drive_backup"}'::jsonb,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', 'PUSH_SECRET_HERE')
+  );
+$cron$);

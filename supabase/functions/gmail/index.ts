@@ -13,6 +13,9 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { autoReplyHtml, invoiceHtml } from "./email-template.ts";
 import { invoicePdf } from "./invoice-pdf.ts";
+import { driveBackup } from "./drive-backup.ts";
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -469,6 +472,34 @@ async function sendBackup(to?: string) {
   return { sent: true, to: to || auth.email, orders: orders.length };
 }
 
+// ---------- order files → Google Drive (see drive-backup.ts) ----------
+// Runs in the background (hourly from pg_cron, or "Back up now" in the app). A lock stops two runs overlapping.
+async function runDriveBackup() {
+  const auth = await getAuth();
+  if (!auth) return { skipped: "not connected" };
+  const lockedSince = auth.drive_backup_running_at ? Date.now() - new Date(auth.drive_backup_running_at).getTime() : Infinity;
+  if (lockedSince < 3 * 60_000) return { skipped: "already running" };
+  await admin.from("gmail_auth").update({ drive_backup_running_at: new Date().toISOString() }).eq("id", 1);
+  try {
+    const token = await accessToken(auth);
+    const out = await driveBackup(admin, token, auth);
+    await admin.from("gmail_auth").update({
+      drive_backup_at: new Date().toISOString(), drive_backup_summary: out.summary,
+      drive_backup_error: out.errors.length ? out.errors.join("\n") : null,
+    }).eq("id", 1);
+    return out;
+  } catch (e) {
+    console.error(e);
+    await admin.from("gmail_auth").update({ drive_backup_error: (e as Error).message }).eq("id", 1);
+    return { error: (e as Error).message };
+  } finally {
+    await admin.from("gmail_auth").update({ drive_backup_running_at: null }).eq("id", 1);
+  }
+}
+function inBackground(p: Promise<unknown>) {
+  if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(p);
+}
+
 // ---------- HTTP ----------
 const page = (title: string, msg: string) => new Response(
   `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>${title}</title>
@@ -523,6 +554,7 @@ Deno.serve(async (req) => {
         const reply = await autoReply(body.id);
         out = { alert, sheet, reply };
       } else if (body.action === "backup") out = await sendBackup();
+      else if (body.action === "drive_backup") { inBackground(runDriveBackup()); out = { started: true }; }
       else out = await sync();
       return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
     } catch (e) {
@@ -552,7 +584,16 @@ Deno.serve(async (req) => {
     switch (body.action) {
       case "status":
         return json({ configured: !!CLIENT_ID && !!CLIENT_SECRET, connected: !!auth, email: auth?.email ?? null, last_sync_at: auth?.last_sync_at ?? null, last_error: auth?.last_error ?? null,
-          sheet_url: auth?.sheet_id ? `https://docs.google.com/spreadsheets/d/${auth.sheet_id}/edit` : null });
+          sheet_url: auth?.sheet_id ? `https://docs.google.com/spreadsheets/d/${auth.sheet_id}/edit` : null,
+          drive_backup: auth ? {
+            folder_url: auth.drive_backup_folder_id ? `https://drive.google.com/drive/folders/${auth.drive_backup_folder_id}` : null,
+            last_at: auth.drive_backup_at ?? null, summary: auth.drive_backup_summary ?? null,
+            error: auth.drive_backup_error ?? null, running: !!auth.drive_backup_running_at && Date.now() - new Date(auth.drive_backup_running_at).getTime() < 3 * 60_000,
+          } : null });
+
+      case "drive_backup_now":
+        inBackground(runDriveBackup());
+        return json({ started: true });
 
       case "connect_url": {
         if (!CLIENT_ID || !CLIENT_SECRET) return json({ error: "Google sign-in isn't set up yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET missing in Supabase)." }, 503);

@@ -569,6 +569,19 @@ Eleni`;
   }
 
   // ---------- email (Gmail) & auto-reply ----------
+  function driveBackupLine(st) {
+    const intro = "Every hour, each order's details, photos, sketches, invoice PDFs and shipping labels are copied to a folder per order in " + esc(st.email || "order@") + "'s Google Drive. Emails stay in Gmail.";
+    const d = st.drive_backup;
+    if (!st.connected || !d) return intro;
+    if (d.running) return intro + "<br>Backing up now…";
+    if (!d.last_at) return intro + (d.error ? `<br><span class="so">${esc(d.error)}</span>` : "<br>Not run yet.");
+    const when = new Date(d.last_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const sm = d.summary || {};
+    const parts = [`Last backup ${esc(when)}`, `${Number(sm.files_total || 0)} files from ${Number(sm.orders || 0)} orders`];
+    if (sm.remaining) parts.push("more to copy on the next run");
+    return intro + "<br>" + parts.join(" · ") + (d.error ? `<br><span class="so">${esc(d.error)}</span>` : "");
+  }
+
   async function renderEmail() {
     view().innerHTML = `<div class="empty"><div>Loading…</div></div>`;
     let st;
@@ -598,6 +611,14 @@ Eleni`;
             <div class="srow-sub">Every Monday morning, all orders and website content are emailed to ${esc(st.email || "order@")} as a spreadsheet and a full backup file.</div>
           </div></div>
           ${st.connected ? `<div class="srow"><button type="button" class="btn-lite" data-backup-now>Email a backup now</button></div>` : ""}
+          <div class="srow"><div class="srow-main" style="cursor:default">
+            <div class="srow-name">Order files in Google Drive</div>
+            <div class="srow-sub">${driveBackupLine(st)}</div>
+          </div></div>
+          ${st.connected ? `<div class="srow">
+            <button type="button" class="btn-lite" data-drive-backup-now${st.drive_backup && st.drive_backup.running ? " disabled" : ""}>${st.drive_backup && st.drive_backup.running ? "Backing up…" : "Back up now"}</button>
+            ${st.drive_backup && st.drive_backup.folder_url ? `<a class="btn-lite" href="${esc(st.drive_backup.folder_url)}" target="_blank" rel="noopener">Open folder</a>` : ""}
+          </div>` : ""}
           <div class="srow"><div class="srow-main" style="cursor:default">
             <div class="srow-name">Google Sheet copy</div>
             <div class="srow-sub">${st.sheet_url ? "Every new inquiry is also added as a row." : "Keeps a copy of every inquiry in a Google Sheet in " + esc(st.email || "order@") + "'s Google Drive."}</div>
@@ -678,6 +699,12 @@ Eleni`;
       const b = t.closest("button"); b.disabled = true; b.textContent = "Sending…";
       try { const r = await api.gmail({ action: "backup_now" }); toast(`Backup emailed to ${r.to}`); }
       catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = "Email a backup now"; }
+      return;
+    }
+    if (t.closest("[data-drive-backup-now]")) {
+      const b = t.closest("button"); b.disabled = true; b.textContent = "Backing up…";
+      try { await api.gmail({ action: "drive_backup_now" }); toast("Backup started. New files will appear in Drive over the next few minutes."); }
+      catch (err) { toast(err.message); b.disabled = false; b.textContent = "Back up now"; }
       return;
     }
     if (t.closest("[data-sheet-setup]")) {

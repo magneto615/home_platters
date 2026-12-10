@@ -55,8 +55,10 @@ Shipped; the EasyPost tracker reports delivery or "Mark hand-delivered" is tappe
 
 1. A customer sends the contact form on the website.
 2. The form posts to the **`submit-inquiry`** function, which stores it in the database (photos go to
-   private storage). Spam guards: a hidden trap field, a "too fast" check, a per-email hourly limit, and
-   link-heavy or spammy messages are auto-archived.
+   private storage). Spam guards: a hidden trap field, a "too fast" check, hourly limits per email and per
+   sender (a salted hash of their IP, never the IP itself), a flood guard (more than 30 website inquiries in
+   an hour are refused, and the form asks people to email instead), and link-heavy or spammy messages are
+   auto-archived.
 3. The customer sees `thank-you.html`. If saving fails, they stay on the form with a message to try again
    or email order@.
 4. A database trigger calls **`send-push`** (phone notifications) and **`gmail`**, which emails the "New
@@ -87,7 +89,7 @@ here; the real values live only in the database.
 **Storage buckets**: `inquiry-photos` (private, customer uploads), `invoices` (private, invoice PDFs),
 `site-images` (public, website photos and the staging background).
 
-**Scheduled jobs** (pg_cron): `gmail-sync` every 3 minutes, `weekly-backup` Mondays.
+**Scheduled jobs** (pg_cron): `gmail-sync` every 3 minutes, `weekly-backup` Mondays, `drive-backup` hourly.
 
 **Server functions** (`supabase/functions/`)
 
@@ -148,6 +150,16 @@ if a check fails GitHub emails the repo owner: open the Supabase dashboard → *
 ("Email a backup now" is under Email & auto-reply). Each new inquiry is also copied to the "Home Painted
 Platters – Inquiries" Google Sheet in order@'s Drive.
 
+**Order files in Google Drive** — every hour, `drive-backup` copies everything inside each order to
+order@'s Google Drive, in "Home Painted Platters – Order backups", one folder per order:
+`order-details.json` (the order, its invoices, payments and shipments; rewritten when anything changes),
+every photo and sketch on the order, invoice PDFs and shipping labels. Emails are not copied (they're in
+Gmail). It only uploads new files (tracked in `order_backup_files`), never deletes anything from Drive, and
+skips auto-archived spam. Each run uploads for up to about 100 seconds and carries on next hour. Settings →
+Email & auto-reply shows the last run and has **Back up now** and **Open the folder**. It needs the
+**Google Drive API** turned on in the same Google Cloud project as the Sheets API. If the top folder is
+deleted, the next run starts a fresh full copy. Code: `supabase/functions/gmail/drive-backup.ts`.
+
 ---
 
 ## Making changes to the code
@@ -156,7 +168,7 @@ Platters – Inquiries" Google Sheet in order@'s Drive.
 - After changing any app file, bump `CACHE` in `admin/sw.js`.
 - Server functions deploy through Supabase (CLI: `supabase functions deploy <name>`; `submit-inquiry`,
   `send-push`, `gmail`, `pay`, `ship` and `sketch-ai` use `--no-verify-jwt` and check access themselves). `gmail`
-  needs all three of its files.
+  needs all four of its files.
 - Testing the app without real data: serve the folder locally with an empty `admin/config.js` and the
   app runs on built-in demo data.
 - If prices or gallery change a lot, the daily `refresh-static` job updates `index.html`; run it by hand
