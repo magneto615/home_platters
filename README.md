@@ -109,7 +109,8 @@ here; the real values live only in the database.
 Customers read), `EASYPOST_API_KEY`, `OPENAI_API_KEY` (for "Make a sketch"; create it at platform.openai.com → API keys and add
 billing credit). Optional: `OPENAI_IMAGE_MODEL` (default `gpt-image-2`; e.g. `gpt-image-2.5-flare` or `gpt-image-1-mini`
 to try a newer or cheaper model) and `OPENAI_IMAGE_QUALITY` (default `medium`; `low` is cheaper, `high` about 4× the cost). The Stripe and EasyPost webhooks create themselves and keep their
-signing secrets in `stripe_config` / `easypost_config`.
+signing secrets in `stripe_config` / `easypost_config`. Switching `EASYPOST_API_KEY` from the test key (`EZTK…`) to the live key
+needs nothing else: the first live label (or tracked number) makes a live webhook, so "Delivered" keeps updating by itself.
 
 **Keys**: the public key in `admin/config.js` and `js/site-content.js` is meant to be public; data is
 protected by login and row-level security. **Never** put the `service_role` / secret key in this
