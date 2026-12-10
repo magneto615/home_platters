@@ -44,7 +44,7 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 | `push.js` | Phone notifications. |
 | `sw.js` | Offline helper. **Bump `CACHE` (e.g. `hpp-admin-v64` → `v65`) after changing any app file** so phones pick up the new version. |
 | `config.js` | Public database address and public key. |
-| `vendor/` | ONNX Runtime Web (MIT) and the on-phone background-removal model `isnet-q8.onnx` (Apache-2.0) used by "Place on linen". It downloads once and stays in the phone's cache. (`sketch-lines-512.onnx` is no longer used and can be deleted.) |
+| `vendor/` | ONNX Runtime Web (MIT) and the on-phone background-removal model `isnet-q8.onnx` (Apache-2.0) used by "Place on linen". It downloads once and stays in the phone's cache. |
 
 Order statuses: **New → Invoiced → Painting → Shipped → Delivered** (+ Archived). The internal id for
 "Invoiced" is `quoted`. Status moves forward automatically (never backward, archived orders untouched):
