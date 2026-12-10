@@ -1,0 +1,43 @@
+-- Shipping labels through EasyPost (USPS / UPS / FedEx) and automatic Delivered from tracking
+
+alter table public.site_settings add column if not exists ship_from jsonb;
+alter table public.site_settings add column if not exists box_presets jsonb;
+
+create table if not exists public.shipments (
+  id                  uuid primary key default gen_random_uuid(),
+  inquiry_id          uuid references public.inquiries(id) on delete set null,
+  easypost_shipment_id text,
+  tracker_id          text,
+  carrier             text,
+  service             text,
+  rate                numeric(10,2),
+  tracking            text,
+  label_url           text,
+  status              text not null default 'label',   -- label | in_transit | delivered | returned | refunded
+  created_at          timestamptz not null default now(),
+  delivered_at        timestamptz
+);
+alter table public.shipments enable row level security;
+drop policy if exists "signed-in manage" on public.shipments;
+create policy "signed-in manage" on public.shipments for all to authenticated using (true) with check (true);
+create index if not exists shipments_inquiry on public.shipments(inquiry_id);
+create index if not exists shipments_tracking on public.shipments(tracking);
+
+-- EasyPost webhook secret (made automatically); service role only
+create table if not exists public.easypost_config (
+  id int primary key default 1 check (id = 1),
+  webhook_id text, webhook_secret text, updated_at timestamptz not null default now()
+);
+alter table public.easypost_config enable row level security;
+
+update public.site_settings set
+  -- ship-from address is set in the database directly (kept out of this public file)
+  ship_from = coalesce(ship_from, jsonb_build_object(
+    'name', '<owner name>', 'company', 'Home Painted Platters', 'street1', '<street>',
+    'city', '<city>', 'state', 'NJ', 'zip', '<zip>', 'country', 'US', 'email', 'order@homepaintedplatters.com')),
+  box_presets = coalesce(box_presets, '[
+    {"match": "^9",  "label": "Small box (9\" plate)",          "length": 12, "width": 12, "height": 4, "weight_lb": 2.5},
+    {"match": "^11", "label": "Medium box (11\" plate)",        "length": 14, "width": 14, "height": 4, "weight_lb": 3.5},
+    {"match": "15|14|oval|rect|wavy|large", "label": "Large box (15\" x 11\" platter)", "length": 18, "width": 14, "height": 5, "weight_lb": 5}
+  ]'::jsonb)
+where id = 1;

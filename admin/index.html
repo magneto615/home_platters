@@ -506,6 +506,15 @@
       async addPayment(row) { const { data, error } = await sb.from("payments").insert(row).select().single(); if (error) throw error; return data; },
       async removePayment(id) { const { error } = await sb.from("payments").delete().eq("id", id); if (error) throw error; },
       async voidInvoice(id) { const { error } = await sb.from("invoices").update({ status: "void" }).eq("id", id); if (error) throw error; },
+      async ship(body) {
+        const { data, error } = await sb.functions.invoke("ship", { body });
+        if (error) { let msg = "Couldn't reach the shipping service. Try again."; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
+        return data;
+      },
+      async shipments(inquiryId) {
+        const { data, error } = await sb.from("shipments").select("*").eq("inquiry_id", inquiryId).order("created_at");
+        if (error) throw error; return data;
+      },
       async invoicePdf(path) {
         const { data, error } = await sb.storage.from("invoices").createSignedUrl(path, 600);
         if (error) throw error; return data.signedUrl;
@@ -625,7 +634,7 @@
       ],
       site_gallery: ["bartletts", "fries", "god-bless", "brodys", "smiths", "diamante"].map((n, i) =>
         ({ id: "g" + i, sort: (i + 1) * 10, image_url: `/images/${n}-full.jpg`, title: ['15" x 11" Rectangular', '15" x 11" Oval', '9" Round', '11" Round', '14" x 11" Wavy', '15" x 11" Oval'][i], caption: "Sample caption", alt: "", visible: true })),
-      site_settings: [{ id: 1, tax_rate: 6.625, tax_label: "NJ sales tax", banner_text: "", lead_time: "2-3 weeks", hero_image_url: "/images/group-plates.jpg", auto_reply_enabled: false, email_from_name: "Home Painted Platters", auto_reply_subject: "We received your inquiry – Home Painted Platters", auto_reply_body: "Hi {first_name},\n\nThank you so much for reaching out about a hand-painted platter! I've received your inquiry and will be in touch soon to talk through the details.\n\nWarmly,\nEleni" }],
+      site_settings: [{ id: 1, tax_rate: 6.625, tax_label: "NJ sales tax", box_presets: [{ match: "^9", label: 'Small box (9" plate)', length: 12, width: 12, height: 4, weight_lb: 2.5 }, { match: "^11", label: 'Medium box (11" plate)', length: 14, width: 14, height: 4, weight_lb: 3.5 }, { match: "15|14|oval|rect|wavy|large", label: 'Large box (15" x 11" platter)', length: 18, width: 14, height: 5, weight_lb: 5 }], banner_text: "", lead_time: "2-3 weeks", hero_image_url: "/images/group-plates.jpg", auto_reply_enabled: false, email_from_name: "Home Painted Platters", auto_reply_subject: "We received your inquiry – Home Painted Platters", auto_reply_body: "Hi {first_name},\n\nThank you so much for reaching out about a hand-painted platter! I've received your inquiry and will be in touch soon to talk through the details.\n\nWarmly,\nEleni" }],
     };
     api = {
       async session() { return { demo: true }; },
@@ -667,6 +676,19 @@
       async removePayment(id) { demoMoney.payments = demoMoney.payments.filter((x) => x.id !== id); },
       async voidInvoice(id) { const i = demoMoney.invoices.find((x) => x.id === id); if (i) i.status = "void"; },
       async invoicePdf() { return "/images/smiths.jpg"; },
+      async shipments(id) { return (window.__demoShip || []).filter((x) => x.inquiry_id === id); },
+      async ship(body) {
+        await new Promise((r) => setTimeout(r, 300));
+        if (body.action === "status") return { connected: true, test: true };
+        if (body.action === "rates") return { shipment_id: "shp_demo", to_verified: true, rates: [
+          { id: "r1", carrier: "USPS", service: "GroundAdvantage", rate: 11.42, retail: 14.75, days: 4 },
+          { id: "r2", carrier: "USPS", service: "Priority", rate: 14.85, retail: 19.95, days: 2 },
+          { id: "r3", carrier: "UPS", service: "Ground", rate: 16.30, retail: null, days: 3 },
+          { id: "r4", carrier: "FedEx", service: "FEDEX_GROUND", rate: 17.10, retail: null, days: 3 }] };
+        if (body.action === "buy") { const s = { id: "s" + Date.now(), inquiry_id: body.inquiry_id, carrier: "USPS", service: "GroundAdvantage", rate: 11.42, tracking: "9400100000000000123456", label_url: "/images/smiths.jpg", status: "label", created_at: new Date().toISOString() };
+          (window.__demoShip = window.__demoShip || []).push(s); rows = rows.map((r) => r.id === body.inquiry_id ? { ...r, tracking: s.tracking, status: ["new", "quoted", "painting"].includes(r.status) ? "shipped" : r.status } : r); return { ok: true, shipment: s }; }
+        return { ok: true };
+      },
       async unmatchedInvoices() { return [{ id: "su1", source: "stripe", stripe_number: "HPP-0008", customer_name: "Megan K.", customer_email: "megan@example.com", total: 175.89, status: "sent", created_at: new Date().toISOString() }]; },
       async pay(body) { return body.action === "status" ? { key: true, webhook: true, account: "Home Painted Platters" } : { ok: true }; },
       async prices() { return { products: [{ name: "Large Platter", price: 150, options: ['15" x 11" Oval', '15" x 11" Rectangle'] }, { name: '11" Plate', price: 130, options: [] }], addons: [{ name: "Large Platter Stand", price: 20 }, { name: "Small Plate Stand", price: 15 }] }; },
@@ -1339,6 +1361,7 @@
           <label class="field"><span>Price</span><input class="input" data-field="price" inputmode="decimal" placeholder="$0" value="${esc(r.price ?? "")}"></label>
           <label class="field"><span>Tracking number${track ? ` · <a href="${esc(track)}" target="_blank" rel="noopener">Track on USPS</a>` : ""}</span>
             <input class="input" data-field="tracking" placeholder="Add when shipped (marks it Shipped)" value="${esc(r.tracking ?? "")}"></label>
+          <div id="ship-box"></div>
           ${!["delivered", "archived"].includes(r.status) ? `<button class="tool-btn" data-handdeliver style="margin:2px 0 12px">🤝 Mark hand-delivered</button>` : ""}
           <label class="field"><span>Notes</span><textarea class="input" data-field="notes" placeholder="Private notes">${esc(r.notes ?? "")}</textarea></label>
         </div>
@@ -1354,6 +1377,7 @@
       window.scrollTo(0, keepY);
     } else if (r.email) loadThread(r.id);
     if (window.HPP_MONEY) window.HPP_MONEY.load(r);
+    if (window.HPP_SHIP) window.HPP_SHIP.load(r);
     loadChoices();
     if (r.email_unread) { r.email_unread = false; updateBadge(); }
   }
@@ -1406,7 +1430,11 @@
       if (v && isNaN(Number(v))) { toast("Price should be a number"); return; }
       v = v ? Number(v) : null;
     } else v = v || null;
-    if (await save(id, { [f]: v }, "Saved") && f === "tracking") renderDetail(id);
+    if (await save(id, { [f]: v }, "Saved") && f === "tracking") {
+      renderDetail(id);
+      // follow a tracking number typed in by hand, so the order turns Delivered on its own
+      if (v && api.ship) api.ship({ action: "track", inquiry_id: id, tracking: v }).catch(() => {});
+    }
   });
 
   // iOS home-screen apps sometimes leave the dock floating mid-screen after the keyboard
@@ -1567,6 +1595,7 @@
 <script src="/admin/stage-local.js"></script>
 <script src="/admin/sketch-local.js"></script>
 <script src="/admin/payments-ui.js"></script>
+<script src="/admin/shipping-ui.js"></script>
 <script src="/admin/push.js"></script>
 <script src="/admin/stats-admin.js"></script>
 </body>
