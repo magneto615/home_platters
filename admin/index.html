@@ -254,8 +254,22 @@
   .step.done { color: var(--c); border-color: color-mix(in srgb, var(--c) 35%, white); }
   .step.on { background: var(--c); color: #fff; border-color: var(--c); }
   .photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 12px 0; }
-  .photos a { display: block; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--beige); }
+  .photos .ph { position: relative; aspect-ratio: 1; border-radius: 10px; background: var(--beige); min-width: 0; }
+  .ph-pick { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: none; cursor: pointer; }
   .photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ph.sel .ph-pick { box-shadow: 0 0 0 3px var(--gold); }
+  .ph-check { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; border-radius: 11px; background: var(--gold); color: #fff;
+    font-size: 13px; font-weight: 700; line-height: 22px; text-align: center; box-shadow: 0 0 0 2px #fff; display: none; pointer-events: none; }
+  .ph.sel .ph-check { display: block; }
+  .ph-open, .ph-del { position: absolute; width: 28px; height: 28px; border-radius: 14px; border: 0; padding: 0; background: rgba(43,43,43,.55);
+    color: #fff; font-size: 14px; line-height: 28px; text-align: center; text-decoration: none; cursor: pointer; }
+  .ph-open { bottom: 5px; right: 5px; }
+  .ph-del { top: 5px; right: 5px; font-size: 13px; }
+  .ph-busy { display: flex; align-items: center; justify-content: center; }
+  .ph-hint { color: var(--muted); font-size: 12px; margin: -4px 0 10px; }
+  .photo-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+  .photo-tools.solo { grid-template-columns: 1fr; }
+  .photo-tools:first-child { padding-top: 12px; }
   label.field { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); }
   label.field:last-child { border-bottom: 0; }
   label.field span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
@@ -675,6 +689,10 @@
         if (error) throw error;
         return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
       },
+      async uploadPhoto(path, blob) {
+        const { error } = await sb.storage.from("inquiry-photos").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: false });
+        if (error) throw error;
+      },
       async list() {
         const { data, error } = await sb.from("inquiries")
           .select("id,created_at,updated_at,source,name,email,phone,address,platter,stand,message,photos,status,is_read,price,tracking,notes,email_unread,last_email_at,came_from")
@@ -729,6 +747,7 @@
         status: "delivered", is_read: true, price: 170, tracking: null, notes: "Loved it" },
     ];
     const demoMail = {};
+    const demoFiles = {}; // demo uploads: storage path -> object URL
     const demoMoney = { invoices: [], payments: [] };
     const demoSite = {
       site_products: [
@@ -750,7 +769,8 @@
       async session() { return { demo: true }; },
       async signIn() {}, async signOut() { location.reload(); },
       async resetPassword() {}, async setPassword() {}, async verifyLink() {},
-      async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
+      async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, demoFiles[p] || p])); },
+      async uploadPhoto(path, blob) { await new Promise((r) => setTimeout(r, 300)); demoFiles[path] = URL.createObjectURL(blob); },
       async siteList(table) { return (demoSite[table] || []).map((r) => ({ ...r })); },
       async siteSave(table, row) {
         const list = demoSite[table];
@@ -854,7 +874,7 @@
       },
       async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
       async remove(id) { rows = rows.filter((r) => r.id !== id); },
-      async deletePhotos() {},
+      async deletePhotos(paths) { (paths || []).forEach((p) => { if (demoFiles[p]) { URL.revokeObjectURL(demoFiles[p]); delete demoFiles[p]; } }); },
       onChange() {},
     };
   }
@@ -1129,14 +1149,16 @@
       : `<span class="reply-file">📎 ${esc(f.filename)}<button type="button" data-unattach="${i}" aria-label="Remove">✕</button></span>`).join("");
   }
   // Photos are shrunk to max 2000px JPEG (also turns iPhone HEIC into JPEG) so emails stay small.
-  async function shrinkPhoto(file) {
+  // (Photos added to an order use max 2400px / 0.88.)
+  async function shrinkPhoto(file, max = 2000, quality = 0.85) {
     const url = URL.createObjectURL(file);
     try {
       const im = new Image(); im.src = url; await im.decode();
-      const s = Math.min(1, 2000 / Math.max(im.naturalWidth, im.naturalHeight));
+      const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
       const c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
       const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
-      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", quality));
+      if (!blob) throw new Error("photo");
       return { blob, filename: (file.name || "photo").replace(/\.[^.]+$/, "") + ".jpg" };
     } finally { URL.revokeObjectURL(url); }
   }
@@ -1161,6 +1183,74 @@
     inp.click();
   }
   const blobToB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
+
+  // ---------- photos on an order (customer's website photos + ones the owner adds) ----------
+  const orderPhotos = (r) => (Array.isArray(r && r.photos) ? r.photos : [])
+    .filter((u) => typeof u === "string" && (u.startsWith("storage:") || safeUrl(u)));
+  const isOwnPhoto = (u) => u.startsWith("storage:manual/"); // added here, so it can be removed here
+  let photoSel = { id: null, i: 0 };          // which photo "Make a sketch" uses
+  let photoUploading = { id: null, n: 0 };    // placeholder tiles while uploading
+  const selectedPhoto = (r) => (photoSel.id === r.id && photoSel.i < orderPhotos(r).length ? photoSel.i : 0);
+
+  function pickOrderPhotos(id) {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
+    inp.onchange = () => { const files = [...(inp.files || [])]; if (files.length) uploadOrderPhotos(id, files); };
+    inp.click();
+  }
+  async function uploadOrderPhotos(id, files) {
+    if (photoUploading.n) { toast("Still adding the last photos…"); return; }
+    photoUploading = { id, n: files.length };
+    if (route() === id) renderDetail(id);
+    const added = []; let failed = 0;
+    for (const f of files) {
+      try {
+        const { blob } = await shrinkPhoto(f, 2400, 0.88);
+        const path = `manual/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        await api.uploadPhoto(path, blob);
+        added.push("storage:" + path);
+      } catch (e) { console.error(e); failed++; }
+    }
+    photoUploading = { id: null, n: 0 };
+    if (added.length) {
+      const r = rows.find((x) => x.id === id);
+      const before = orderPhotos(r).length;
+      const photos = [...(Array.isArray(r && r.photos) ? r.photos : []), ...added];
+      if (await save(id, { photos }, `${added.length} photo${added.length === 1 ? "" : "s"} added`)) photoSel = { id, i: before };
+      else api.deletePhotos(added.map((u) => u.slice(8))).catch(() => {});
+    }
+    if (failed) setTimeout(() => toast(`${failed} photo${failed === 1 ? "" : "s"} couldn't be added`), added.length ? 1500 : 0);
+    if (route() === id) renderDetail(id);
+  }
+  async function removeOrderPhoto(id, i) {
+    const r = rows.find((x) => x.id === id); if (!r) return;
+    const u = orderPhotos(r)[i]; if (!u || !isOwnPhoto(u)) return;
+    if (!confirm("Remove this photo from the order?")) return;
+    const sel = selectedPhoto(r);
+    if (await save(id, { photos: r.photos.filter((p) => p !== u) }, "Photo removed")) {
+      api.deletePhotos([u.slice(8)]).catch(() => {});
+      photoSel = { id, i: sel > i ? sel - 1 : sel === i ? 0 : sel };
+      if (route() === id) renderDetail(id);
+    }
+  }
+  function photosSection(r) {
+    const photos = orderPhotos(r);
+    const busy = photoUploading.id === r.id ? photoUploading.n : 0;
+    const sel = selectedPhoto(r);
+    const tiles = photos.map((u, i) => {
+      const own = isOwnPhoto(u), alt = own ? "Your photo" : "Customer photo";
+      const src = u.startsWith("storage:") ? "" : esc(u);
+      return `<div class="ph${i === sel ? " sel" : ""}"${u.startsWith("storage:") ? ` data-photo="${esc(u.slice(8))}"` : ""}>
+        <button class="ph-pick" type="button" data-pick="${i}" aria-pressed="${i === sel}" aria-label="Choose photo ${i + 1}"><img ${src ? `src="${src}"` : ""} alt="${alt}" loading="lazy"></button>
+        <span class="ph-check" aria-hidden="true">✓</span>
+        <a class="ph-open" ${src ? `href="${src}"` : ""} target="_blank" rel="noopener" aria-label="Open photo ${i + 1} full size">↗</a>
+        ${own ? `<button class="ph-del" type="button" data-unphoto="${i}" aria-label="Remove photo ${i + 1}">✕</button>` : ""}</div>`;
+    }).join("") + Array.from({ length: busy }, () => `<div class="ph ph-busy"><span class="spin"></span></div>`).join("");
+    const add = `<button class="tool-btn" type="button" data-addphotos ${busy ? "disabled" : ""}>📷 ${busy ? "Adding…" : "Add photos"}</button>`;
+    return `<div class="section-title">Photos${photos.length ? ` (${photos.length})` : ""}</div>
+      <div class="section">${tiles ? `<div class="photos">${tiles}</div>` : ""}
+        ${photos.length > 1 ? `<div class="ph-hint">Tap a photo to choose which one to sketch.</div>` : ""}
+        <div class="photo-tools${photos.length ? "" : " solo"}">${add}${photos.length ? `<button class="tool-btn" type="button" data-sketch>✏️ Make a sketch</button>` : ""}</div></div>`;
+  }
 
   // ---------- review request ----------
   function reviewLabel(r) {
@@ -1206,9 +1296,23 @@
     if (un) { const [gone] = replyFiles.splice(Number(un.dataset.unattach), 1); if (gone && gone.url) URL.revokeObjectURL(gone.url); renderReplyFiles(); return; }
     if (e.target.closest("#reply-attach")) { pickReplyPhotos(); return; }
 
+    const pick = e.target.closest("[data-pick]");
+    if (pick) {
+      const id = route(), i = Number(pick.dataset.pick);
+      photoSel = { id, i };
+      document.querySelectorAll(".photos .ph").forEach((el) => {
+        const b = el.querySelector("[data-pick]"); const on = !!b && Number(b.dataset.pick) === i;
+        el.classList.toggle("sel", on); if (b) b.setAttribute("aria-pressed", on);
+      });
+      return;
+    }
+    const unphoto = e.target.closest("[data-unphoto]");
+    if (unphoto) { removeOrderPhoto(route(), Number(unphoto.dataset.unphoto)); return; }
+    if (e.target.closest("[data-addphotos]")) { const id = route(); if (id) pickOrderPhotos(id); return; }
+
     if (e.target.closest("[data-sketch]")) {
       const r = rows.find((x) => x.id === route()); if (!r || !window.HPP_SKETCH) return;
-      const list = (Array.isArray(r.photos) ? r.photos : []).filter((u) => typeof u === "string" && (u.startsWith("storage:") || safeUrl(u)));
+      const list = orderPhotos(r);
       window.HPP_SKETCH.open(list.map((u, i) => ({
         label: `Photo ${i + 1}`,
         load: async () => {
@@ -1216,7 +1320,7 @@
           if (u.startsWith("storage:")) { const m = await api.photoUrls([u.slice(8)]); url = m[u.slice(8)]; }
           const res = await fetch(url); if (!res.ok) throw new Error("photo"); return res.blob();
         },
-      })));
+      })), { start: selectedPhoto(r) });
       return;
     }
 
@@ -1481,8 +1585,6 @@
     const track = r.tracking ? trackUrl(r.tracking) : null;
     const flow = STATUSES.filter((s) => s.id !== "archived");
     const idx = flow.findIndex((s) => s.id === r.status);
-    const photos = (Array.isArray(r.photos) ? r.photos : [])
-      .filter((u) => typeof u === "string" && (u.startsWith("storage:") || safeUrl(u)));
     const canReview = r.status === "delivered" && !!r.email;
     if (!sameOrder) replyFiles = [];
 
@@ -1521,11 +1623,7 @@
 
           ${r.message ? `<div class="section-title">Message</div><div class="section"><div class="msg">${esc(r.message)}</div></div>` : ""}
 
-          ${photos.length ? `<div class="section-title">Photos (${photos.length})</div>
-            <div class="section"><div class="photos">${photos.map((u) => u.startsWith("storage:")
-              ? `<a data-photo="${esc(u.slice(8))}" target="_blank" rel="noopener"><img alt="Customer photo" loading="lazy"></a>`
-              : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div>
-            <button class="tool-btn" data-sketch style="margin:0 0 12px">✏️ Make a sketch</button></div>` : ""}
+          ${photosSection(r)}
 
           <div class="section-title">Notes</div>
           <div class="section"><label class="field"><textarea class="input" data-field="notes" placeholder="Private notes">${esc(r.notes ?? "")}</textarea></label></div>
@@ -1579,9 +1677,10 @@
     if (!links.length) return;
     try {
       const urls = await api.photoUrls(links.map((a) => a.dataset.photo));
-      links.forEach((a) => {
-        const u = urls[a.dataset.photo]; if (!u) return;
-        a.href = u; a.querySelector("img").src = u;
+      links.forEach((el) => {
+        const u = urls[el.dataset.photo]; if (!u) return;
+        const a = el.querySelector("a"), img = el.querySelector("img");
+        if (a) a.href = u; if (img) img.src = u;
       });
     } catch (e) { console.error(e); }
   }

@@ -62,3 +62,8 @@ create policy "signed-in users read inquiry photos" on storage.objects
 drop policy if exists "signed-in users delete inquiry photos" on storage.objects;
 create policy "signed-in users delete inquiry photos" on storage.objects
   for delete to authenticated using (bucket_id = 'inquiry-photos');
+
+-- The Orders app lets the owner add her own photos to an order (stored under manual/<inquiry_id>/)
+drop policy if exists "signed-in users upload inquiry photos" on storage.objects;
+create policy "signed-in users upload inquiry photos" on storage.objects
+  for insert to authenticated with check (bucket_id = 'inquiry-photos');
