@@ -69,6 +69,8 @@
     const paid = r2(data.payments.reduce((a, p) => a + Number(p.amount), 0));
     const total = latest ? r2(latest.total) : r2(r.price || 0);
     const bal = r2(Math.max(0, total - paid));
+    // keep the label on the order list in step
+    r.money = (latest || paid) ? { invoiced: latest ? r2(latest.total) : null, open: data.invoices.filter((i) => i.status === "sent").length, paid } : undefined;
     const pill = !total ? "" : paid >= total - 0.004 ? `<span class="mny-pill mny-paid">Paid</span>` : paid > 0 ? `<span class="mny-pill mny-part">Partly paid</span>` : `<span class="mny-pill mny-due">Unpaid</span>`;
     const title = document.getElementById("money-title"); if (title) title.innerHTML = `Payments${pill}`;
     const items = [

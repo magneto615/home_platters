@@ -56,3 +56,12 @@ alter table public.invoices add column if not exists customer_email text;
 alter table public.invoices add column if not exists customer_name text;
 alter table public.payments add column if not exists stripe_invoice_id text unique;
 alter table public.payments alter column inquiry_id drop not null;  -- payment on a Stripe invoice not matched to an order yet
+
+-- One row per order: latest invoice total and what's been paid (for the labels on the order list)
+create or replace view public.order_money with (security_invoker = true) as
+select q.id as inquiry_id,
+       (select i.total from public.invoices i where i.inquiry_id = q.id and i.status <> 'void' order by i.created_at desc limit 1) as invoiced,
+       (select count(*) from public.invoices i where i.inquiry_id = q.id and i.status = 'sent') as open_invoices,
+       coalesce((select sum(p.amount) from public.payments p where p.inquiry_id = q.id), 0) as paid
+from public.inquiries q;
+grant select on public.order_money to authenticated;
