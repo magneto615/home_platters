@@ -21,6 +21,18 @@ const DETAIL: Record<string, string> = {
   high: `Detail level: HIGH. Draw the house in rich, careful detail: every window pane and mullion, trim, shutters, railings, roof shingles or tiles, siding boards, brick or stone coursing, lights and house numbers as shapes, and foliage texture on trees and shrubs. Still clean, confident lines that can be traced; no messy sketching.`,
 };
 
+// "pencil" (default) matches what the artist gets from ChatGPT: a shaded graphite sketch with sky and landscaping
+const pencilPrompt = (detail: string, extra: string) => `Turn this photo of a house into a detailed black-and-white pencil sketch.
+
+- A hand-drawn graphite pencil illustration of the house: confident pencil linework, cross-hatching and shading on the roof, walls, windows and shadows, and realistic texture on shingles, brick, stone, timber and siding.
+- Keep the house's exact proportions, perspective, roof pitch, and the number and placement of windows, doors and chimneys from the photo. Do not redesign or "improve" the house.
+- Include the landscaping, trees, shrubs, walkway, steps and fences from the photo in the same pencil style, and a softly sketched sky with loose pencil strokes.
+- Black and white only: no color.
+- No text, no signature, no border or frame, no people, no animals, no cars or vehicles (draw the driveway empty), no power lines.
+- The whole house in view, centered.
+
+${DETAIL[detail] ?? DETAIL.medium}${extra ? `\n\nExtra instructions from the artist: ${extra}` : ""}`;
+
 const prompt = (detail: string, extra: string) => `Turn this photo of a house into a clean black ink line drawing that a hand-painter will trace onto a ceramic platter.
 
 - Keep the house's exact proportions, perspective, roof pitch, and the number and placement of windows, doors and chimneys from the photo. Do not redesign or "improve" the house.
@@ -60,20 +72,20 @@ Deno.serve(async (req) => {
   if (!key) return json({ error: "no_key" }, 503);
 
   // ---- read the photo + options ----
-  let photo: Blob | null = null, detail = "medium", extra = "", aspect = 1;
+  let photo: Blob | null = null, detail = "medium", extra = "", aspect = 1, style = "pencil";
   try {
     if ((req.headers.get("content-type") ?? "").includes("multipart/form-data")) {
       const fd = await req.formData();
       const f = fd.get("image");
       if (f instanceof Blob) photo = f;
-      detail = String(fd.get("detail") ?? "medium");
+      detail = String(fd.get("detail") ?? "medium"); style = String(fd.get("style") ?? "pencil");
       extra = String(fd.get("extra") ?? "");
       aspect = Number(fd.get("aspect")) || 1;
     } else {
       const b = await req.json();
       const m = typeof b?.image === "string" ? b.image.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/) : null;
       if (m) photo = new Blob([b64ToBytes(m[2])], { type: m[1] });
-      detail = String(b?.detail ?? "medium");
+      detail = String(b?.detail ?? "medium"); style = String(b?.style ?? "pencil");
       extra = String(b?.extra ?? "");
       aspect = Number(b?.aspect) || 1;
     }
@@ -91,7 +103,7 @@ Deno.serve(async (req) => {
 
   const form = new FormData();
   form.append("model", model);
-  form.append("prompt", prompt(detail, extra));
+  form.append("prompt", style === "lines" ? prompt(detail, extra) : pencilPrompt(detail, extra));
   form.append("image", new File([photo], "house." + type.split("/")[1], { type }));
   form.append("size", size);
   form.append("quality", quality);
