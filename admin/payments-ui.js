@@ -160,12 +160,14 @@
   async function openInvoice(r, ctx, done) {
     const { esc, toast } = A();
     const balanceMode = ctx.bal != null;
+    let shipLabels = [];
     // load everything the screen needs at the same time
     const [st, ss, pre] = await Promise.all([
       stripeReady(),
       A().api.siteList("site_settings").then((x) => x[0] || {}).catch(() => ({})),
       ctx.latest ? Promise.resolve(null) : prefill(r),
-    ]);
+      A().api.shipments ? A().api.shipments(r.id).catch(() => []) : Promise.resolve([]),
+    ]).then((x) => { shipLabels = x[3] || []; return x; });
     // start from the last invoice's lines (discounts become editable discount lines) or from the order
     const fromInvoice = (items) => (items || []).map((i) => (Number(i.amount) < 0
       ? { disc: true, label: String(i.label).replace(/\s*\(\d+(\.\d+)?% off\)$/, ""), value: Math.abs(Number(i.amount)), pct: false }
@@ -174,6 +176,15 @@
     // shipping usually isn't known for the deposit: make sure the final invoice has a Shipping line to fill in
     if (balanceMode && !lines.some((l) => !l.disc && /shipping/i.test(l.label) && Number(l.amount) > 0)) {
       lines = lines.filter((l) => !(!l.disc && /shipping/i.test(l.label))); lines.push({ label: "Shipping", amount: "" });
+    }
+    // a label already bought for this order fills the Shipping line
+    const label = [...shipLabels].reverse().find((x) => x.label_url && x.status !== "refunded" && Number(x.rate) > 0);
+    if (label) {
+      const svc = String(label.service || "").replace(/^(FEDEX|UPS)_/i, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+      const shipLabel = `Shipping (${[label.carrier, svc].filter(Boolean).join(" ")})`;
+      const i = lines.findIndex((l) => !l.disc && /shipping/i.test(l.label));
+      if (i >= 0 && !(Number(lines[i].amount) > 0)) lines[i] = { label: shipLabel, amount: Number(label.rate) };
+      else if (i < 0) lines.push({ label: shipLabel, amount: Number(label.rate) });
     }
     const paidSoFar = balanceMode ? r2(ctx.paid || 0) : 0;
     let mode = balanceMode ? "balance" : "deposit", other = "";
