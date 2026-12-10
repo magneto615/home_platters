@@ -116,6 +116,11 @@
   .att-grid a { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--beige); display: grid; place-items: center; }
   .att-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .att-file { display: inline-flex; align-items: center; gap: 6px; margin: 6px 6px 0 0; padding: 6px 10px; border-radius: 10px; background: var(--cream); border: 1px solid var(--line); font-size: 12px; color: var(--ink); text-decoration: none; cursor: pointer; }
+  .dtabs { display: flex; gap: 4px; position: sticky; top: var(--hdr-h, 0px); z-index: 4; background: var(--bg, #F8F6F3); margin: 14px -16px 12px; padding: 6px 16px; border-bottom: 1px solid var(--line); }
+  .dtabs button { flex: 1; position: relative; border: 0; background: none; padding: 10px 2px; font-size: 13px; font-weight: 600; color: var(--muted); border-radius: 10px; letter-spacing: .2px; }
+  .dtabs button[aria-selected="true"] { background: var(--ink); color: #fff; }
+  .dtab-dot { position: absolute; top: 6px; right: 8px; width: 8px; height: 8px; border-radius: 4px; background: var(--gold); }
+  .dpane[hidden] { display: none; }
   .tools { display: grid; gap: 8px; margin: 2px 0 14px; }
   .tool-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1px solid var(--line); background: #fff;
     border-radius: 12px; padding: 12px; font-size: 14px; font-weight: 600; color: var(--ink); }
@@ -1280,6 +1285,15 @@
   }
 
   $("view").addEventListener("click", (e) => {
+    const dt = e.target.closest("[data-dtab]");
+    if (dt) {
+      detailTab = dt.dataset.dtab;
+      document.querySelectorAll("[data-dtab]").forEach((b) => b.setAttribute("aria-selected", String(b === dt)));
+      document.querySelectorAll("[data-dpane]").forEach((p) => { p.hidden = p.dataset.dpane !== detailTab; });
+      dt.querySelector(".dtab-dot")?.remove();
+      const tabs = document.querySelector(".dtabs"); if (tabs && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView();
+      return;
+    }
     const mb = e.target.closest("[data-open-mail]"); if (mb) { location.hash = "#/o/" + encodeURIComponent(mb.dataset.openMail); return; }
     const c = e.target.closest(".card"); if (c) location.hash = "#/o/" + encodeURIComponent(c.dataset.id);
   });
@@ -1292,6 +1306,7 @@
   };
 
   let detailShownFor = null;   // which order is currently drawn on screen
+  let detailTab = "order";
   function renderDetail(id) {
     const r = rows.find((x) => x.id === id);
     if (!r) { detailShownFor = null; $("view").innerHTML = `<div class="empty"><h2>${rows.length ? "Not found" : "Loading…"}</h2></div>`; return; }
@@ -1316,58 +1331,69 @@
     const canReview = r.status === "delivered" && !!r.email;
     if (!sameOrder) replyFiles = [];
 
+    // tabs inside an order: start on Emails when a new customer email is waiting, else keep the last tab
+    if (!sameOrder) detailTab = r.email_unread && r.email ? "emails" : (detailTab === "emails" && !r.email ? "order" : detailTab || "order");
+    const mailDot = r.email_unread ? `<span class="dtab-dot"></span>` : "";
     $("view").innerHTML = `
       <div class="detail">
         <h2>${esc(r.name || r.email || "No name")}</h2>
-        <div class="meta">${pill(r.status)}&nbsp; ${esc(fullDate(r.created_at))}${r.source && r.source !== "website" ? " · via " + esc(r.source) : ""}</div>
+        <div class="meta">${esc(fullDate(r.created_at))}${r.source && r.source !== "website" ? " · via " + esc(r.source) : ""}</div>
 
-        <div class="actions">
-          <a class="action" ${mail ? `href="${esc(mail)}"` : 'aria-disabled="true"'}>${ICON.mail}Email</a>
-          <a class="action" ${tel ? `href="${esc(tel)}"` : 'aria-disabled="true"'}>${ICON.phone}Call</a>
-          <a class="action" ${map ? `href="${esc(map)}" target="_blank" rel="noopener"` : 'aria-disabled="true"'}>${ICON.map}Map</a>
-        </div>
-
-        <div class="section-title">Status</div>
         <div class="steps">${flow.map((s, i) =>
           `<button class="step ${s.id === r.status ? "on" : i < idx ? "done" : ""}" style="--c:var(--st-${s.id})" data-status="${s.id}">${esc(s.label)}</button>`).join("")}</div>
 
-        <div class="section-title">Order</div>
-        <div class="section">
-          ${r.came_from ? `<div class="row"><span class="k">Came from</span><span class="v">${esc(r.came_from)}</span></div>` : ""}
-          <div class="row"><span class="k">Platter</span>${choiceSelect("platter", r.platter, platterChoices(), platterLabel)}</div>
-          <div class="row"><span class="k">Stand</span>${choiceSelect("stand", r.stand, standChoices(), standLabel)}</div>
-          ${r.email ? `<div class="row"><span class="k">Email</span><span class="v"><a href="${esc(mail)}">${esc(r.email)}</a></span></div>` : ""}
-          ${r.phone ? `<div class="row"><span class="k">Phone</span><span class="v"><a href="${esc(tel)}">${esc(r.phone)}</a></span></div>` : ""}
-          ${r.address ? `<div class="row"><span class="k">Address</span><span class="v"><a href="${esc(map)}" target="_blank" rel="noopener">${esc(r.address)}</a></span></div>` : ""}
+        <div class="dtabs" role="tablist">
+          <button role="tab" data-dtab="order" aria-selected="${detailTab === "order"}">Order</button>
+          ${r.email ? `<button role="tab" data-dtab="emails" aria-selected="${detailTab === "emails"}">Emails${mailDot}</button>` : ""}
+          <button role="tab" data-dtab="payments" aria-selected="${detailTab === "payments"}">Payments</button>
+          <button role="tab" data-dtab="shipping" aria-selected="${detailTab === "shipping"}">Shipping</button>
         </div>
 
-        ${r.message ? `<div class="section-title">Message</div><div class="section"><div class="msg">${esc(r.message)}</div></div>` : ""}
+        <div class="dpane" data-dpane="order" ${detailTab === "order" ? "" : "hidden"}>
+          <div class="section">
+            ${r.came_from ? `<div class="row"><span class="k">Came from</span><span class="v">${esc(r.came_from)}</span></div>` : ""}
+            <div class="row"><span class="k">Platter</span>${choiceSelect("platter", r.platter, platterChoices(), platterLabel)}</div>
+            <div class="row"><span class="k">Stand</span>${choiceSelect("stand", r.stand, standChoices(), standLabel)}</div>
+            ${r.email ? `<div class="row"><span class="k">Email</span><span class="v"><a href="${esc(mail)}">${esc(r.email)}</a></span></div>` : ""}
+            ${r.phone ? `<div class="row"><span class="k">Phone</span><span class="v"><a href="${esc(tel)}">${esc(r.phone)}</a></span></div>` : ""}
+            ${r.address ? `<div class="row"><span class="k">Address</span><span class="v"><a href="${esc(map)}" target="_blank" rel="noopener">${esc(r.address)}</a></span></div>` : ""}
+          </div>
 
-        ${photos.length ? `<div class="section-title">Photos (${photos.length})</div>
-          <div class="section"><div class="photos">${photos.map((u) => u.startsWith("storage:")
-            ? `<a data-photo="${esc(u.slice(8))}" target="_blank" rel="noopener"><img alt="Customer photo" loading="lazy"></a>`
-            : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div>
-          <button class="tool-btn" data-sketch style="margin:0 0 12px">✏️ Make a sketch</button></div>` : ""}
+          ${r.message ? `<div class="section-title">Message</div><div class="section"><div class="msg">${esc(r.message)}</div></div>` : ""}
 
-        ${canReview ? `<div class="tools"><button class="tool-btn" data-review>${reviewLabel(r)}</button></div>` : ""}
+          ${photos.length ? `<div class="section-title">Photos (${photos.length})</div>
+            <div class="section"><div class="photos">${photos.map((u) => u.startsWith("storage:")
+              ? `<a data-photo="${esc(u.slice(8))}" target="_blank" rel="noopener"><img alt="Customer photo" loading="lazy"></a>`
+              : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Customer photo" loading="lazy"></a>`).join("")}</div>
+            <button class="tool-btn" data-sketch style="margin:0 0 12px">✏️ Make a sketch</button></div>` : ""}
 
-        <div class="section-title" id="money-title">Payments</div>
-        <div id="money-box">${sameOrder && oldMoney ? oldMoney : `<div class="mail-loading"><span class="spin"></span>Loading…</div>`}</div>
+          <div class="section-title">Notes</div>
+          <div class="section"><label class="field"><textarea class="input" data-field="notes" placeholder="Private notes">${esc(r.notes ?? "")}</textarea></label></div>
 
-        ${r.email ? `<div class="section-title">Emails</div><div id="email-thread" data-inquiry="${esc(r.id)}"><div class="mail-loading"><span class="spin"></span>Loading emails…</div></div>` : ""}
+          <button class="link-btn" data-archive>${r.status === "archived" ? "Restore to New" : "Archive"}</button>
+          ${r.status === "archived" ? `<button class="link-btn danger-link" data-delete-order>Delete permanently</button>` : ""}
+        </div>
 
-        <div class="section-title">Details</div>
-        <div class="section">
-          <label class="field"><span>Price</span><input class="input" data-field="price" inputmode="decimal" placeholder="$0" value="${esc(r.price ?? "")}"></label>
-          <label class="field"><span>Tracking number${track ? ` · <a href="${esc(track)}" target="_blank" rel="noopener">Track on USPS</a>` : ""}</span>
-            <input class="input" data-field="tracking" placeholder="Add when shipped (marks it Shipped)" value="${esc(r.tracking ?? "")}"></label>
+        ${r.email ? `<div class="dpane" data-dpane="emails" ${detailTab === "emails" ? "" : "hidden"}>
+          ${canReview ? `<div class="tools"><button class="tool-btn" data-review>${reviewLabel(r)}</button></div>` : ""}
+          <div id="email-thread" data-inquiry="${esc(r.id)}"><div class="mail-loading"><span class="spin"></span>Loading emails…</div></div>
+        </div>` : ""}
+
+        <div class="dpane" data-dpane="payments" ${detailTab === "payments" ? "" : "hidden"}>
+          <div class="section-title" id="money-title">Payments</div>
+          <div id="money-box">${sameOrder && oldMoney ? oldMoney : `<div class="mail-loading"><span class="spin"></span>Loading…</div>`}</div>
+          <div class="section"><label class="field"><span>Order price (used when there's no invoice yet)</span>
+            <input class="input" data-field="price" inputmode="decimal" placeholder="$0" value="${esc(r.price ?? "")}"></label></div>
+        </div>
+
+        <div class="dpane" data-dpane="shipping" ${detailTab === "shipping" ? "" : "hidden"}>
           <div id="ship-box"></div>
-          ${!["delivered", "archived"].includes(r.status) ? `<button class="tool-btn" data-handdeliver style="margin:2px 0 12px">🤝 Mark hand-delivered</button>` : ""}
-          <label class="field"><span>Notes</span><textarea class="input" data-field="notes" placeholder="Private notes">${esc(r.notes ?? "")}</textarea></label>
+          <div class="section">
+            <label class="field"><span>Tracking number${track ? ` · <a href="${esc(track)}" target="_blank" rel="noopener">Track it</a>` : ""}</span>
+              <input class="input" data-field="tracking" placeholder="Bought a label elsewhere? Paste the number" value="${esc(r.tracking ?? "")}"></label>
+          </div>
+          ${!["delivered", "archived"].includes(r.status) ? `<button class="tool-btn" data-handdeliver style="margin:4px 0 12px">🤝 Mark hand-delivered</button>` : ""}
         </div>
-
-        <button class="link-btn" data-archive>${r.status === "archived" ? "Restore to New" : "Archive"}</button>
-        ${r.status === "archived" ? `<button class="link-btn danger-link" data-delete-order>Delete permanently</button>` : ""}
       </div>`;
     window.scrollTo(0, keepY);
     hydratePhotos();
@@ -1379,6 +1405,8 @@
     if (window.HPP_MONEY) window.HPP_MONEY.load(r);
     if (window.HPP_SHIP) window.HPP_SHIP.load(r);
     loadChoices();
+    // the order tabs stick just under the top bar
+    const hdr = document.querySelector("header"); if (hdr) document.documentElement.style.setProperty("--hdr-h", hdr.offsetHeight + "px");
     if (r.email_unread) { r.email_unread = false; updateBadge(); }
   }
 
