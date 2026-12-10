@@ -38,12 +38,16 @@ async function hmacHex(secret: string, raw: string) {
   return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw)));
 }
 
+// EasyPost keeps test and live webhooks apart, so a webhook made with the test key never fires for live
+// labels. Remember which mode made it, and make a new one when the key's mode changes (test → live).
+const KEY_MODE = KEY.startsWith("EZTK") ? "test" : "live";
 async function ensureWebhook() {
-  const { data: cfg } = await admin.from("easypost_config").select("webhook_id").eq("id", 1).maybeSingle();
-  if (cfg?.webhook_id) return;
+  const { data: cfg, error } = await admin.from("easypost_config").select("webhook_id, webhook_mode").eq("id", 1).maybeSingle();
+  if (error) throw error;
+  if (cfg?.webhook_id && (cfg.webhook_mode ?? "test") === KEY_MODE) return;
   const secret = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
   const wh = await ep("webhooks", { webhook: { url: `${SB_URL}/functions/v1/ship/webhook`, webhook_secret: secret } });
-  await admin.from("easypost_config").upsert({ id: 1, webhook_id: wh.id, webhook_secret: secret, updated_at: new Date().toISOString() });
+  await admin.from("easypost_config").upsert({ id: 1, webhook_id: wh.id, webhook_secret: secret, webhook_mode: KEY_MODE, updated_at: new Date().toISOString() });
 }
 
 async function notify(title: string, text: string, url: string, tag: string) {

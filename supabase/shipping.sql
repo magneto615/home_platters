@@ -29,6 +29,8 @@ create table if not exists public.easypost_config (
   webhook_id text, webhook_secret text, updated_at timestamptz not null default now()
 );
 alter table public.easypost_config enable row level security;
+-- which key made the webhook ('test' or 'live'); a new webhook is made when the key's mode changes
+alter table public.easypost_config add column if not exists webhook_mode text;
 
 update public.site_settings set
   -- ship-from address is set in the database directly (kept out of this public file)
