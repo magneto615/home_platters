@@ -57,6 +57,28 @@
     return { blob: await toBlob(c, "image/png"), demo: true };
   }
 
+  // Print just the sketch, filling the page (the rest of the app is hidden while printing).
+  // Works in Safari / the iPhone home-screen app (opens the iOS print sheet) and desktop browsers.
+  async function printImage(url, blob) {
+    let layer = document.getElementById("hpp-print"), st = document.getElementById("hpp-print-css");
+    if (!layer) { layer = document.createElement("div"); layer.id = "hpp-print"; document.body.appendChild(layer); }
+    if (!st) { st = document.createElement("style"); st.id = "hpp-print-css"; document.head.appendChild(st); }
+    const im = new Image(); im.alt = "House sketch"; im.src = url;
+    layer.innerHTML = ""; layer.appendChild(im);
+    try { await im.decode(); } catch {}
+    const wide = im.naturalWidth > im.naturalHeight;
+    st.textContent = `#hpp-print{display:none}
+      @media print{@page{size:${wide ? "landscape" : "portrait"};margin:.35in}
+        html,body{background:#fff!important;height:auto!important}
+        body>*:not(#hpp-print){display:none!important}
+        #hpp-print{display:flex!important;align-items:center;justify-content:center;width:100%;height:95vh}
+        #hpp-print img{max-width:100%;max-height:95vh;object-fit:contain}}`;
+    if (typeof window.print === "function") { window.print(); return; }
+    // very old browsers without print: hand the image to the share sheet (it has Print)
+    const file = new File([blob], "House sketch.png", { type: "image/png" });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: "House sketch" }); } catch {}
+  }
+
   function open(photos = [], opts = {}) {
     photos = Array.isArray(photos) ? photos : [];
     const wrap = document.createElement("div");
@@ -100,7 +122,8 @@
         <label class="sk-row"><span>Extra</span><input type="text" data-extra maxlength="300" placeholder="Optional, e.g. skip the tree on the left" enterkeyhint="done"></label>
       </div>
       <div class="sk-btns" data-cropbtns hidden><button data-repick>Change photo</button><button class="go" data-run>Make sketch</button></div>
-      <div class="sk-btns" data-donebtns hidden><button data-recrop>Crop again</button><button data-again>Try again</button><button class="go" data-save>Save or print</button></div>`;
+      <p class="sk-hint" data-savedmsg hidden></p>
+      <div class="sk-btns" data-donebtns hidden><button class="go" data-print>🖨 Print</button></div>`;
     document.body.appendChild(wrap);
     const $ = (s) => wrap.querySelector(s), stage = $("[data-stage]");
     let img = null, crop = null, result = null, detail = "medium", busy = false;
@@ -197,6 +220,12 @@
         if (result && result.url) URL.revokeObjectURL(result.url);
         result = { ...r, url: URL.createObjectURL(r.blob) };
         showResult(); show("[data-donebtns]", true);
+        // keep a copy with the order's photos
+        if (opts && typeof opts.onResult === "function") {
+          const m = $("[data-savedmsg]"); m.textContent = "Saving to this order…"; m.classList.remove("sk-err"); show("[data-savedmsg]", true);
+          Promise.resolve(opts.onResult(r.blob)).then(() => { m.textContent = "✓ Saved to this order's photos"; })
+            .catch(() => { m.textContent = "Couldn't save it to the order. Print it now, or try again later."; m.classList.add("sk-err"); });
+        }
       } catch (err) {
         console.warn("sketch:", err && err.message);
         showCrop(); // back to the photo, with the reason shown under it
@@ -204,22 +233,13 @@
       } finally { busy = false; }
     }
     $("[data-run]").addEventListener("click", run);
-    $("[data-again]").addEventListener("click", run);
-    $("[data-recrop]").addEventListener("click", showCrop);
     $("[data-repick]").addEventListener("click", () => { img = null; show("[data-ctl]", false); show("[data-crophint]", false); show("[data-cropbtns]", false); show("[data-donebtns]", false); show("[data-pick]", true); stage.innerHTML = `<div class="sk-busy"><div>Choose a photo of the house</div></div>`; });
     $("[data-extra]").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
     $("[data-detail]").addEventListener("click", (e) => {
       const b = e.target.closest("[data-d]"); if (!b || busy) return; detail = b.dataset.d;
       wrap.querySelectorAll("[data-d]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
     });
-    $("[data-save]").addEventListener("click", async () => {
-      if (!result) return;
-      const file = new File([result.blob], "House sketch.png", { type: "image/png" });
-      try {
-        if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: "House sketch" });
-        else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
-      } catch (err) { if (!err || err.name !== "AbortError") console.warn(err); }
-    });
+    $("[data-print]").addEventListener("click", () => { if (result) printImage(result.url, result.blob); });
 
     const start = Number.isInteger(opts && opts.start) ? opts.start : photos.length === 1 ? 0 : -1;
     if (start >= 0 && start < photos.length) usePhoto(start);

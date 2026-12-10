@@ -322,10 +322,6 @@ Eleni`;
           <div class="srow-name">Card payments</div>
           <div class="srow-sub">Stripe connection for invoices paid by card</div>
         </div></div>
-        <div class="srow"><div class="srow-main" data-sketch-tool>
-          <div class="srow-name">Make a sketch</div>
-          <div class="srow-sub">Turn a house photo into a black-and-white line sketch</div>
-        </div></div>
         <div class="srow"><div class="srow-main" data-goto="#/stats">
           <div class="srow-name">Stats</div>
           <div class="srow-sub">Visitors, where they came from, and tracked links</div>
@@ -654,7 +650,6 @@ Eleni`;
     const t = e.target;
     if (t.closest("[data-team]")) { location.hash = "#/site/team"; return; }
     const go = t.closest("[data-goto]"); if (go) { location.hash = go.dataset.goto; return; }
-    if (t.closest("[data-sketch-tool]")) { if (window.HPP_SKETCH) window.HPP_SKETCH.open([]); return; }
     if (t.closest("[data-card-payments]")) { if (window.HPP_MONEY) window.HPP_MONEY.openSetup(); return; }
     if (t.closest("[data-gmail-connect]")) {
       try { const r = await api.gmail({ action: "connect_url" }); location.href = r.url; }

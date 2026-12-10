@@ -35,11 +35,11 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 | File | What it does |
 |---|---|
 | `index.html` | Login, order list (tabs New / Active / Delivered / Archived / All, payment labels, new-email highlights), the order screen with its **Order / Emails / Payments / Shipping** tabs, "+ Add order", and push sign-up. Also holds the demo data used when `config.js` is empty. |
-| `site-admin.js` | **Edit Website** tab: products, stands, gallery, banner, FAQ, settings, Team, Email & auto-reply, Card payments, Stats, Make a sketch. |
+| `site-admin.js` | **Edit Website** tab: products, stands, gallery, banner, FAQ, settings, Team, Email & auto-reply, Card payments, Stats. |
 | `payments-ui.js` | Payments tab: invoices (deposit and final, discounts, NJ sales tax, PDF copies), cash payments, history and balance. |
 | `shipping-ui.js` | Shipping tab: EasyPost rates (USPS / UPS / FedEx), buy / void 4×6 labels, email the tracking link, box presets. |
 | `stage-local.js` | "Place on linen" photo staging, run entirely on the phone. |
-| `sketch-local.js` | "Make a sketch": pick an order photo (or one from the phone), crop to the house, choose Detail (Low / Medium / High) and optional extra instructions; ChatGPT (OpenAI image model, via the `sketch-ai` function) draws a clean black line drawing to trace onto a platter. About 5–7¢ per sketch. Save / share / print the PNG. In demo mode it makes a rough on-device outline marked "DEMO". Opened with `HPP_SKETCH.open(photos, { start })`. |
+| `sketch-local.js` | "Make a sketch": pick an order photo (or one from the phone), crop to the house, choose Detail (Low / Medium / High) and optional extra instructions; ChatGPT (OpenAI image model, via the `sketch-ai` function) draws a shaded black-and-white pencil sketch of the house (about 5–7¢). The result is saved automatically to the order's photos (`manual/<order id>/sketch-…png`) and can be printed (🖨 Print opens the print dialog / iOS print sheet). In demo mode it makes a rough on-device outline marked "DEMO". Opened from an order with `HPP_SKETCH.open(photos, { start, onResult })`. |
 | `stats-admin.js` | Stats screen. |
 | `push.js` | Phone notifications. |
 | `sw.js` | Offline helper. **Bump `CACHE` (e.g. `hpp-admin-v64` → `v65`) after changing any app file** so phones pick up the new version. |
