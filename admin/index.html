@@ -1443,7 +1443,7 @@
     if (!sameOrder) replyFiles = [];
 
     // tabs inside an order: start on Emails when a new customer email is waiting, else keep the last tab
-    if (!sameOrder) detailTab = r.email_unread && r.email ? "emails" : (detailTab === "emails" && !r.email ? "order" : detailTab || "order");
+    if (!sameOrder) detailTab = r.email_unread && r.email ? "emails" : detailTab || "order";
     const mailDot = r.email_unread ? `<span class="dtab-dot"></span>` : "";
     $("view").innerHTML = `
       <div class="detail">
@@ -1457,7 +1457,7 @@
 
         <div class="dtabs" role="tablist">
           <button role="tab" data-dtab="order" aria-selected="${detailTab === "order"}">Order</button>
-          ${r.email ? `<button role="tab" data-dtab="emails" aria-selected="${detailTab === "emails"}">Emails${mailDot}</button>` : ""}
+          <button role="tab" data-dtab="emails" aria-selected="${detailTab === "emails"}">Emails${mailDot}</button>
           <button role="tab" data-dtab="payments" aria-selected="${detailTab === "payments"}">Payments</button>
           <button role="tab" data-dtab="shipping" aria-selected="${detailTab === "shipping"}">Shipping</button>
         </div>
@@ -1487,10 +1487,13 @@
           ${r.status === "archived" ? `<button class="link-btn danger-link" data-delete-order>Delete permanently</button>` : ""}
         </div>
 
-        ${r.email ? `<div class="dpane" data-dpane="emails" ${detailTab === "emails" ? "" : "hidden"}>
-          ${canReview ? `<div class="tools"><button class="tool-btn" data-review>${reviewLabel(r)}</button></div>` : ""}
-          <div id="email-thread" data-inquiry="${esc(r.id)}"><div class="mail-loading"><span class="spin"></span>Loading emails…</div></div>
-        </div>` : ""}
+        <div class="dpane" data-dpane="emails" ${detailTab === "emails" ? "" : "hidden"}>
+          ${r.email ? `${canReview ? `<div class="tools"><button class="tool-btn" data-review>${reviewLabel(r)}</button></div>` : ""}
+          <div id="email-thread" data-inquiry="${esc(r.id)}"><div class="mail-loading"><span class="spin"></span>Loading emails…</div></div>`
+          : `<div class="section-title">No email address yet</div>
+          <div class="section"><label class="field"><span>Add ${esc((r.name || "the customer").split(" ")[0])}'s email to write to them from here</span>
+            <input class="input" data-field="email" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@example.com"></label></div>`}
+        </div>
 
         <div class="dpane" data-dpane="payments" ${detailTab === "payments" ? "" : "hidden"}>
           <div class="section-title" id="money-title">Payments</div>
@@ -1571,6 +1574,8 @@
       if (v && isNaN(Number(v))) { toast("Price should be a number"); return; }
       v = v ? Number(v) : null;
     } else v = v || null;
+    if (f === "email" && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast("That doesn't look like an email address"); return; }
+    if (f === "email") { if (v && await save(id, { email: v.toLowerCase() }, "Email added")) renderDetail(id); return; }
     if (await save(id, { [f]: v }, "Saved") && f === "tracking") {
       renderDetail(id);
       // follow a tracking number typed in by hand, so the order turns Delivered on its own
