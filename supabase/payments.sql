@@ -45,3 +45,14 @@ create policy "signed-in manage" on public.invoices for all to authenticated usi
 create policy "signed-in manage" on public.payments for all to authenticated using (true) with check (true);
 create index if not exists invoices_inquiry on public.invoices(inquiry_id);
 create index if not exists payments_inquiry on public.payments(inquiry_id);
+
+-- Invoices made in Stripe itself, synced into the app (matched to orders by the customer's email)
+alter table public.invoices alter column inquiry_id drop not null;          -- null = not matched to an order yet
+alter table public.invoices add column if not exists source text not null default 'app';   -- app | stripe
+alter table public.invoices add column if not exists stripe_invoice_id text unique;
+alter table public.invoices add column if not exists stripe_number text;
+alter table public.invoices add column if not exists hosted_url text;
+alter table public.invoices add column if not exists customer_email text;
+alter table public.invoices add column if not exists customer_name text;
+alter table public.payments add column if not exists stripe_invoice_id text unique;
+alter table public.payments alter column inquiry_id drop not null;  -- payment on a Stripe invoice not matched to an order yet

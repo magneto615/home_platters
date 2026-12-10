@@ -53,6 +53,77 @@ async function validSignature(raw: string, header: string, secret: string) {
 
 const money = (n: number) => "$" + Number(n).toFixed(2);
 
+// ---------- invoices made in Stripe itself → app ----------
+const WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded",
+  "invoice.finalized", "invoice.paid", "invoice.voided", "invoice.marked_uncollectible", "invoice.updated"];
+type Dict = Record<string, any>;
+
+async function matchOrder(email: string | null, createdIso: string) {
+  if (!email) return null;
+  const e = email.toLowerCase().replace(/[\\%_]/g, "\\$&");
+  // the customer's latest order placed before (or within a week after) the invoice; else their latest order
+  const before = new Date(new Date(createdIso).getTime() + 7 * 864e5).toISOString();
+  const { data: a } = await admin.from("inquiries").select("id").ilike("email", e).lte("created_at", before)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (a) return a.id as string;
+  const { data: b } = await admin.from("inquiries").select("id").ilike("email", e).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return (b?.id as string) ?? null;
+}
+
+// returns "skipped" (drafts), "matched" or "unmatched"; notify=true sends a phone notification for new payments
+async function upsertStripeInvoice(si: Dict, notify = false) {
+  if (!si?.id || si.status === "draft") return "skipped";
+  const created = new Date((si.created ?? Date.now() / 1000) * 1000).toISOString();
+  const { data: existing } = await admin.from("invoices").select("id,inquiry_id").eq("stripe_invoice_id", si.id).maybeSingle();
+  const inquiryId = existing?.inquiry_id ?? await matchOrder(si.customer_email, created);
+  const status = si.status === "paid" ? "paid" : si.status === "void" || si.status === "uncollectible" ? "void" : "sent";
+  const paidAt = si.status_transitions?.paid_at ? new Date(si.status_transitions.paid_at * 1000).toISOString() : null;
+  const items = (si.lines?.data ?? []).map((l: Dict) => ({ label: String(l.description || "Item").slice(0, 120), amount: (l.amount ?? 0) / 100 }));
+  const row = {
+    inquiry_id: inquiryId, source: "stripe", stripe_invoice_id: si.id, stripe_number: si.number ?? null,
+    hosted_url: si.hosted_invoice_url ?? null, customer_email: si.customer_email ?? null, customer_name: si.customer_name ?? null,
+    items, total: (si.total ?? 0) / 100, amount_due: (si.total ?? 0) / 100, kind: "full", status, paid_at: paidAt,
+  };
+  let invId = existing?.id;
+  if (existing) await admin.from("invoices").update(row).eq("id", existing.id);
+  else { const { data } = await admin.from("invoices").insert({ ...row, created_at: created }).select("id").single(); invId = data?.id; }
+  if (status === "paid" && invId && (si.amount_paid ?? 0) > 0) {
+    const amount = si.amount_paid / 100;
+    const { error } = await admin.from("payments").insert({
+      inquiry_id: inquiryId, invoice_id: invId, amount, method: "stripe", stripe_invoice_id: si.id,
+      note: `Stripe invoice ${si.number ?? ""}`.trim(), paid_at: paidAt ?? new Date().toISOString(),
+    });
+    if (!error && notify && PUSH_SECRET) {
+      await fetch(`${SB_URL}/functions/v1/send-push`, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-push-secret": PUSH_SECRET },
+        body: JSON.stringify({ custom: true, title: `Payment received: ${money(amount)}`,
+          text: `${si.customer_name || si.customer_email || "A customer"} paid Stripe invoice ${si.number ?? ""}`,
+          url: inquiryId ? `/admin/#/o/${inquiryId}` : "/admin/", tag: `inv-${si.id}` }),
+      }).catch(() => {});
+    }
+  }
+  if (status === "void" && invId) await admin.from("payments").delete().eq("stripe_invoice_id", si.id); // voided after a mistaken record
+  return inquiryId ? "matched" : "unmatched";
+}
+
+async function syncAllInvoices() {
+  const out = { matched: 0, unmatched: 0, skipped: 0 };
+  let after = "";
+  for (let page = 0; page < 20; page++) {
+    const l = await stripe(`invoices?limit=100${after ? `&starting_after=${after}` : ""}`);
+    for (const si of l.data ?? []) out[(await upsertStripeInvoice(si)) as keyof typeof out]++;
+    if (!l.has_more || !l.data?.length) break;
+    after = l.data[l.data.length - 1].id;
+  }
+  // make sure Stripe also tells us about invoices from now on
+  const { data: cfg } = await admin.from("stripe_config").select("webhook_id").eq("id", 1).maybeSingle();
+  if (cfg?.webhook_id) {
+    const p: Record<string, string> = {}; WEBHOOK_EVENTS.forEach((e, i) => { p[`enabled_events[${i}]`] = e; });
+    await stripe(`webhook_endpoints/${cfg.webhook_id}`, p).catch((e) => console.error("webhook update", e));
+  }
+  return out;
+}
+
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   const headers = cors(req);
@@ -68,6 +139,10 @@ Deno.serve(async (req) => {
       return new Response("bad signature", { status: 400 });
     }
     const event = JSON.parse(raw);
+    if (String(event.type).startsWith("invoice.")) {
+      try { await upsertStripeInvoice(event.data.object, event.type === "invoice.paid"); } catch (e) { console.error(e); return new Response("retry", { status: 500 }); }
+      return new Response("ok");
+    }
     if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
       const s = event.data.object;
       const invoiceId = s.metadata?.invoice_id;
@@ -124,10 +199,30 @@ Deno.serve(async (req) => {
     catch (e) { console.error(e); return json({ error: "Couldn't open the payment page. Please try again in a minute." }, 502); }
   }
 
-  // ---------- app (signed-in) ----------
-  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const { data: me } = await admin.auth.getUser(token);
-  if (!me?.user) return json({ error: "Please sign in again." }, 401);
+  // ---------- app (signed-in), or the server itself with the internal secret ----------
+  const internal = !!PUSH_SECRET && req.headers.get("x-push-secret") === PUSH_SECRET;
+  if (!internal) {
+    const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    const { data: me } = await admin.auth.getUser(token);
+    if (!me?.user) return json({ error: "Please sign in again." }, 401);
+  }
+
+  if (body.action === "sync_invoices") {
+    if (!STRIPE_KEY) return json({ error: "Stripe isn't connected." }, 400);
+    try { return json({ ok: true, ...(await syncAllInvoices()) }); }
+    catch (e) {
+      const msg = (e as Error).message || "";
+      return json({ error: /permission|restricted|rak_/i.test(msg) ? "The Stripe key needs “Invoices: Read” permission." : `Stripe said: ${msg}` }, 400);
+    }
+  }
+
+  if (body.action === "attach_invoice") {
+    const { data: inv } = await admin.from("invoices").select("id,stripe_invoice_id").eq("id", body.invoice_id).maybeSingle();
+    if (!inv) return json({ error: "Invoice not found." }, 404);
+    await admin.from("invoices").update({ inquiry_id: body.inquiry_id }).eq("id", inv.id);
+    await admin.from("payments").update({ inquiry_id: body.inquiry_id }).eq("invoice_id", inv.id);
+    return json({ ok: true });
+  }
 
   if (body.action === "status") {
     const { data: cfg } = await admin.from("stripe_config").select("webhook_id,account_name").eq("id", 1).maybeSingle();
@@ -143,8 +238,7 @@ Deno.serve(async (req) => {
       if (cfg?.webhook_id) { try { await stripe(`webhook_endpoints/${cfg.webhook_id}`, undefined, "DELETE"); } catch { /* already gone */ } }
       const wh = await stripe("webhook_endpoints", {
         url: `${SB_URL}/functions/v1/pay/webhook`,
-        "enabled_events[0]": "checkout.session.completed",
-        "enabled_events[1]": "checkout.session.async_payment_succeeded",
+        ...Object.fromEntries(WEBHOOK_EVENTS.map((e, i) => [`enabled_events[${i}]`, e])),
         description: "Home Painted Platters Orders app",
       });
       await admin.from("stripe_config").upsert({ id: 1, webhook_id: wh.id, webhook_secret: wh.secret, account_name: name, updated_at: new Date().toISOString() });

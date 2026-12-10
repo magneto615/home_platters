@@ -490,6 +490,10 @@
       async addPayment(row) { const { data, error } = await sb.from("payments").insert(row).select().single(); if (error) throw error; return data; },
       async removePayment(id) { const { error } = await sb.from("payments").delete().eq("id", id); if (error) throw error; },
       async voidInvoice(id) { const { error } = await sb.from("invoices").update({ status: "void" }).eq("id", id); if (error) throw error; },
+      async unmatchedInvoices() {
+        const { data, error } = await sb.from("invoices").select("*").is("inquiry_id", null).eq("source", "stripe").neq("status", "void").order("created_at", { ascending: false });
+        if (error) throw error; return data;
+      },
       async pay(body) {
         const { data, error } = await sb.functions.invoke("pay", { body });
         if (error) { let msg = "Couldn't reach Stripe. Try again."; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
@@ -635,6 +639,7 @@
       async addPayment(row) { const r = { ...row, id: "p" + Date.now(), paid_at: row.paid_at || new Date().toISOString() }; demoMoney.payments.push(r); return r; },
       async removePayment(id) { demoMoney.payments = demoMoney.payments.filter((x) => x.id !== id); },
       async voidInvoice(id) { const i = demoMoney.invoices.find((x) => x.id === id); if (i) i.status = "void"; },
+      async unmatchedInvoices() { return [{ id: "su1", source: "stripe", stripe_number: "HPP-0008", customer_name: "Megan K.", customer_email: "megan@example.com", total: 175.89, status: "sent", created_at: new Date().toISOString() }]; },
       async pay(body) { return body.action === "status" ? { key: true, webhook: true, account: "Home Painted Platters" } : { ok: true }; },
       async prices() { return { products: [{ name: "Large Platter", price: 150, options: ['15" x 11" Oval', '15" x 11" Rectangle'] }, { name: '11" Plate', price: 130, options: [] }], addons: [{ name: "Large Platter Stand", price: 20 }, { name: "Small Plate Stand", price: 15 }] }; },
       async gmail(body) {

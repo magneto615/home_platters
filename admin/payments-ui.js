@@ -72,13 +72,18 @@
     const pill = !total ? "" : paid >= total - 0.004 ? `<span class="mny-pill mny-paid">Paid</span>` : paid > 0 ? `<span class="mny-pill mny-part">Partly paid</span>` : `<span class="mny-pill mny-due">Unpaid</span>`;
     const title = document.getElementById("money-title"); if (title) title.innerHTML = `Payments${pill}`;
     const items = [
-      ...data.invoices.map((i) => ({ when: i.created_at, html: `<div class="mny-it"><span class="mny-ic" style="background:#C9A56D">✉</span>
+      ...data.invoices.map((i) => ({ when: i.created_at, html: i.source === "stripe"
+        ? `<div class="mny-it"><span class="mny-ic" style="background:#635BFF">S</span>
+          <span class="t">${i.hosted_url ? `<a href="${esc(i.hosted_url)}" target="_blank" rel="noopener" style="color:inherit">Stripe invoice ${esc(i.stripe_number || "")} ↗</a>` : `Stripe invoice ${esc(i.stripe_number || "")}`}
+          <small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "voided" : "open"} · made in Stripe</small></span>
+          <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.total)}</span></div>`
+        : `<div class="mny-it"><span class="mny-ic" style="background:#C9A56D">✉</span>
         <span class="t">Invoice HPP-${i.number}${i.kind === "deposit" ? " · deposit" : i.kind === "balance" ? " · balance" : ""}<small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "cancelled" : "sent"}</small></span>
         <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.amount_due)}</span>
         ${i.status === "sent" ? `<button class="x" data-void="${esc(i.id)}" aria-label="Cancel invoice">✕</button>` : ""}</div>` })),
       ...data.payments.map((p) => ({ when: p.paid_at, html: `<div class="mny-it"><span class="mny-ic" style="background:${p.method === "stripe" ? "#635BFF" : "#2E7D4F"}">${p.method === "stripe" ? "💳" : "💵"}</span>
         <span class="t">${p.method === "stripe" ? "Card (Stripe)" : "Cash"}${p.note ? " · " + esc(p.note) : ""}<small>${day(p.paid_at)}${p.method === "stripe" ? " · recorded automatically" : ""}</small></span>
-        <b>${m(p.amount)}</b><button class="x" data-unpay="${esc(p.id)}" data-method="${esc(p.method)}" aria-label="Remove payment">✕</button></div>` })),
+        <b>${m(p.amount)}</b>${p.stripe_invoice_id ? "" : `<button class="x" data-unpay="${esc(p.id)}" data-method="${esc(p.method)}" aria-label="Remove payment">✕</button>`}</div>` })),
     ].sort((a, b) => String(a.when).localeCompare(String(b.when)));
     box.innerHTML = `
       ${total || paid ? `<div class="mny-tiles"><div><small>Total</small><b>${m(total).replace(".00", "")}</b></div>
@@ -231,7 +236,7 @@
 
   // ---------- Stripe setup (Edit Website → General → Card payments) ----------
   async function openSetup() {
-    const { toast } = A();
+    const { toast, esc } = A();
     stripeStatus = null; const st = await stripeReady();
     const w = sheet("Card payments", `
       <div class="mny-box" style="padding:12px">
@@ -240,7 +245,38 @@
           : st.key ? "The Stripe key is saved. Tap below to finish connecting so payments are recorded automatically."
           : "Add the Stripe key in Supabase (Edge Functions → Secrets, named STRIPE_SECRET_KEY), then come back and tap Connect."}</div>
       </div>
-      <button class="mny-go" data-setup ${st.key ? "" : "disabled"}>${st.webhook ? "Reconnect" : "Connect"}</button>`);
+      <button class="mny-go" data-setup ${st.key ? "" : "disabled"}>${st.webhook ? "Reconnect" : "Connect"}</button>
+      ${st.key && st.webhook ? `<div class="mny-st" style="margin-top:22px">Invoices made in Stripe</div>
+        <div class="mny-box" style="padding:12px;font-size:13px;color:var(--muted);line-height:1.5">They sync into the matching order (same customer email) automatically.
+          <button class="tool-btn" data-syncinv style="margin-top:10px">↻ Sync Stripe invoices now</button></div>
+        <div data-unmatched></div>` : ""}`);
+    const um = w.querySelector("[data-unmatched]");
+    async function drawUnmatched() {
+      if (!um) return;
+      let list = [];
+      try { list = (await A().api.unmatchedInvoices()) || []; } catch {}
+      if (!list.length) { um.innerHTML = ""; return; }
+      const orders = A().rows().filter((r) => r.status !== "archived").sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+      um.innerHTML = `<div class="mny-st">Not matched to an order (${list.length})</div><div class="mny-list">${list.map((i) => `<div class="mny-it" style="flex-wrap:wrap">
+          <span class="mny-ic" style="background:#635BFF">S</span>
+          <span class="t">${esc(i.customer_name || i.customer_email || "Unknown")} · ${esc(i.stripe_number || "")}<small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "voided" : "open"} · ${esc(i.customer_email || "")}</small></span>
+          <b>${m(i.total)}</b>
+          <select class="input" data-attach="${esc(i.id)}" style="width:100%;margin-top:6px"><option value="">Attach to order…</option>
+            ${orders.map((r) => `<option value="${esc(r.id)}">${esc(r.name || r.email || "No name")}</option>`).join("")}</select></div>`).join("")}</div>`;
+    }
+    drawUnmatched();
+    w.addEventListener("change", async (e) => {
+      const s = e.target.closest("[data-attach]"); if (!s || !s.value) return;
+      try { await A().api.pay({ action: "attach_invoice", invoice_id: s.dataset.attach, inquiry_id: s.value }); toast("Attached to the order"); drawUnmatched(); }
+      catch (err) { toast(err.message || "Couldn't attach"); }
+    });
+    const sy = w.querySelector("[data-syncinv]");
+    if (sy) sy.onclick = async () => {
+      sy.disabled = true; sy.textContent = "Syncing…";
+      try { const res = await A().api.pay({ action: "sync_invoices" }); toast(`Synced: ${res.matched} matched${res.unmatched ? `, ${res.unmatched} not matched` : ""}`); drawUnmatched(); }
+      catch (err) { toast(err.message || "Couldn't sync"); }
+      finally { sy.disabled = false; sy.textContent = "↻ Sync Stripe invoices now"; }
+    };
     w.querySelector("[data-setup]").onclick = async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = "Connecting…";
       try { const res = await A().api.pay({ action: "setup" }); stripeStatus = null; toast(res.livemode === false ? "Connected (Stripe test mode)" : "Connected to Stripe"); w.remove(); }
