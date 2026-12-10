@@ -367,15 +367,15 @@
   const standLabel = (s) => STAND_LABELS[(s || "").toLowerCase()] || s || "";
   // payment label on order cards: Paid / Part paid $x of $y / Invoice sent / Unpaid
   // payment label on every order card (cash, card and Stripe payments all count):
-  //   ✓ Paid · Part paid $x/$y · Paid $x (no total known) · Unpaid (nothing paid yet)
+  //   Paid (paid in full) green · Unpaid (an open invoice) red · Partial (some paid, no open invoice) amber
+  //   · Not invoiced (no open invoice, nothing paid) gray
   function payTag(r) {
     const x = r.money || { invoiced: null, open: 0, paid: 0 };
     const total = x.invoiced != null ? x.invoiced : Number(r.price) || 0, paid = x.paid || 0;
-    const fmt = (n) => "$" + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, "");
-    if (paid > 0 && total && paid >= total - 0.004) return `<span class="pay-tag pt-paid">✓ Paid</span>`;
-    if (paid > 0 && total) return `<span class="pay-tag pt-part">Part paid ${fmt(paid)}/${fmt(total)}</span>`;
-    if (paid > 0) return `<span class="pay-tag pt-paid">Paid ${fmt(paid)}</span>`;
-    return `<span class="pay-tag pt-due">Unpaid</span>`;
+    if (paid > 0 && (!total || paid >= total - 0.004) && !x.open) return `<span class="pay-tag pt-paid">Paid</span>`;
+    if (x.open) return `<span class="pay-tag pt-due">Unpaid</span>`;
+    if (paid > 0) return `<span class="pay-tag pt-part">Partial</span>`;
+    return `<span class="pay-tag pt-none">Not invoiced</span>`;
   }
   // Editable platter / stand on an order: choices come from Edit Website (products & add-ons)
   let liveChoices = null;
