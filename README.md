@@ -89,7 +89,7 @@ here; the real values live only in the database.
 **Storage buckets**: `inquiry-photos` (private, customer uploads), `invoices` (private, invoice PDFs),
 `site-images` (public, website photos and the staging background).
 
-**Scheduled jobs** (pg_cron): `gmail-sync` every 3 minutes, `weekly-backup` Mondays, `drive-backup` hourly.
+**Scheduled jobs** (pg_cron): `gmail-sync` every 3 minutes, `weekly-backup` Mondays, `drive-backup` nightly at 1 AM New York time.
 
 **Server functions** (`supabase/functions/`)
 
@@ -150,12 +150,12 @@ if a check fails GitHub emails the repo owner: open the Supabase dashboard → *
 ("Email a backup now" is under Email & auto-reply). Each new inquiry is also copied to the "Home Painted
 Platters – Inquiries" Google Sheet in order@'s Drive.
 
-**Order files in Google Drive** — every hour, `drive-backup` copies everything inside each order to
+**Order files in Google Drive** — every night at 1 AM (New York time), `drive-backup` copies everything inside each order to
 order@'s Google Drive, in "Home Painted Platters – Order backups", one folder per order:
 `order-details.json` (the order, its invoices, payments and shipments; rewritten when anything changes),
 every photo and sketch on the order, invoice PDFs and shipping labels. Emails are not copied (they're in
 Gmail). It only uploads new files (tracked in `order_backup_files`), never deletes anything from Drive, and
-skips auto-archived spam. Each run uploads for up to about 100 seconds and carries on next hour. Settings →
+skips auto-archived spam. Each run uploads for up to about 100 seconds; if files are left, it hands over to a fresh run right away (up to 20 in a night). The cron job fires at 05:00 and 06:00 UTC and only the one at 1 AM New York time runs. A failed night is retried the next night; after 3 failed nights in a row (and every 3rd after that) the team's app logins are emailed from order@, or get a phone alert if email can't be sent. The count is `gmail_auth.drive_backup_fail_count`. Settings →
 Email & auto-reply shows the last run and has **Back up now** and **Open the folder**. It needs the
 **Google Drive API** turned on in the same Google Cloud project as the Sheets API. If the top folder is
 deleted, the next run starts a fresh full copy. Code: `supabase/functions/gmail/drive-backup.ts`.

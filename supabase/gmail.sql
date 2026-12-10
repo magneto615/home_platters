@@ -122,12 +122,15 @@ alter table public.order_backups enable row level security;        -- no policie
 alter table public.order_backup_files enable row level security;
 revoke all on public.order_backups, public.order_backup_files from anon, authenticated;
 
--- Copy new order files to Drive every hour (each run does up to ~100 s of uploads and carries on next time)
+-- Copy new order files to Drive nightly at 1 AM New York time. pg_cron is UTC, so it fires at 05:00 and
+-- 06:00 UTC and the function only runs the one that is 1 AM in New York (EST or EDT).
+-- Consecutive failed nights are counted; the team is emailed on the 3rd.
+alter table public.gmail_auth add column if not exists drive_backup_fail_count int not null default 0;
 select cron.unschedule('drive-backup') where exists (select 1 from cron.job where jobname = 'drive-backup');
-select cron.schedule('drive-backup', '37 * * * *', $cron$
+select cron.schedule('drive-backup', '0 5,6 * * *', $cron$
   select net.http_post(
     url     := 'https://hjqsqwgjycryprpvxedo.supabase.co/functions/v1/gmail/sync',
-    body    := '{"action":"drive_backup"}'::jsonb,
+    body    := '{"action":"drive_backup","nightly":true}'::jsonb,
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', 'PUSH_SECRET_HERE')
   );
 $cron$);

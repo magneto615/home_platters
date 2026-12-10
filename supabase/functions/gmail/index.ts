@@ -13,7 +13,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { autoReplyHtml, invoiceHtml } from "./email-template.ts";
 import { invoicePdf } from "./invoice-pdf.ts";
-import { driveBackup } from "./drive-backup.ts";
+import { driveBackup, isBackupHour, nextFailState } from "./drive-backup.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -473,27 +473,82 @@ async function sendBackup(to?: string) {
 }
 
 // ---------- order files → Google Drive (see drive-backup.ts) ----------
-// Runs in the background (hourly from pg_cron, or "Back up now" in the app). A lock stops two runs overlapping.
-async function runDriveBackup() {
+// Runs in the background: nightly at 1 AM New York time from pg_cron, or "Back up now" in the app.
+// A lock stops two runs overlapping. Each run uploads for ~100 s; if files are left, the nightly run
+// hands over to a fresh run straight away (up to MAX_PARTS), so one night finishes the job.
+// A failed night is simply retried the next night; after 3 failed nights in a row the team is emailed.
+const MAX_PARTS = 20;
+type BackupRun = { nightly?: boolean; part?: number; hadFailure?: boolean };
+
+async function runDriveBackup(run: BackupRun = {}) {
   const auth = await getAuth();
-  if (!auth) return { skipped: "not connected" };
+  if (!auth) {
+    if (run.nightly) await finishNight(null, true, "Gmail / Google isn't connected in the app.");
+    return { skipped: "not connected" };
+  }
   const lockedSince = auth.drive_backup_running_at ? Date.now() - new Date(auth.drive_backup_running_at).getTime() : Infinity;
   if (lockedSince < 3 * 60_000) return { skipped: "already running" };
   await admin.from("gmail_auth").update({ drive_backup_running_at: new Date().toISOString() }).eq("id", 1);
+  let failed = !!run.hadFailure, problem = "", remaining = 0;
+  let result: unknown;
   try {
     const token = await accessToken(auth);
     const out = await driveBackup(admin, token, auth);
+    remaining = out.summary.remaining ?? 0;
+    if (out.summary.failed) { failed = true; problem = out.errors.join("\n"); }
     await admin.from("gmail_auth").update({
       drive_backup_at: new Date().toISOString(), drive_backup_summary: out.summary,
       drive_backup_error: out.errors.length ? out.errors.join("\n") : null,
     }).eq("id", 1);
-    return out;
+    result = out;
   } catch (e) {
     console.error(e);
-    await admin.from("gmail_auth").update({ drive_backup_error: (e as Error).message }).eq("id", 1);
-    return { error: (e as Error).message };
+    failed = true; problem = (e as Error).message;
+    await admin.from("gmail_auth").update({ drive_backup_error: problem }).eq("id", 1);
+    result = { error: problem };
   } finally {
     await admin.from("gmail_auth").update({ drive_backup_running_at: null }).eq("id", 1);
+  }
+  const part = run.part ?? 1;
+  if (run.nightly && remaining > 0 && part < MAX_PARTS) {
+    // more to copy tonight: start the next part as its own request (fresh time limit)
+    await fetch(`${SB_URL}/functions/v1/gmail/sync`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-push-secret": INTERNAL_SECRET },
+      body: JSON.stringify({ action: "drive_backup", nightly: true, continued: true, part: part + 1, hadFailure: failed }),
+    }).catch((e) => console.error("next part", e));
+    return result;
+  }
+  if (run.nightly) await finishNight(auth, failed, problem || (remaining > 0 ? `${remaining} orders still waiting after ${part} runs.` : ""));
+  else if (!failed && remaining === 0) await admin.from("gmail_auth").update({ drive_backup_fail_count: 0 }).eq("id", 1);  // a clean manual run clears it
+  return result;
+}
+
+// Records how the night went and emails the team (their app logins) on the 3rd failed night in a row.
+async function finishNight(auth: Dict | null, failed: boolean, problem: string) {
+  const { data: row } = await admin.from("gmail_auth").select("drive_backup_fail_count").eq("id", 1).maybeSingle();
+  const { count, alert } = nextFailState(row?.drive_backup_fail_count ?? 0, failed);
+  await admin.from("gmail_auth").update({ drive_backup_fail_count: count }).eq("id", 1);
+  if (!alert) return;
+  const title = `Drive backup has failed ${count} nights in a row`;
+  const text =
+    `The nightly backup of order files to Google Drive has failed ${count} nights in a row.\n\n` +
+    (problem ? `Last error:\n${problem}\n\n` : "") +
+    `It will try again tonight at 1 AM. To check it now, open the Orders app, go to Settings, then Email & auto-reply, and press "Back up now".\n\n` +
+    `${APP_URL}#/site/more`;
+  try {
+    if (!auth) throw new Error("not connected");
+    const { data } = await admin.auth.admin.listUsers({ perPage: 200 });
+    const to = (data?.users ?? []).map((u) => u.email).filter((e): e is string => !!e);
+    if (!to.length) throw new Error("no team logins");
+    const s = await settings();
+    await sendMail(await accessToken(auth), {
+      fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email,
+      to: to.join(", "), subject: title, body: text, alert: true,
+    });
+  } catch (e) {
+    console.error("backup alert email", e);
+    await notify(title, "Open Settings → Email & auto-reply to check it.", "/admin/#/site/more", "drive-backup-failed");   // phone alert instead
   }
 }
 function inBackground(p: Promise<unknown>) {
@@ -554,7 +609,14 @@ Deno.serve(async (req) => {
         const reply = await autoReply(body.id);
         out = { alert, sheet, reply };
       } else if (body.action === "backup") out = await sendBackup();
-      else if (body.action === "drive_backup") { inBackground(runDriveBackup()); out = { started: true }; }
+      else if (body.action === "drive_backup") {
+        // the nightly cron fires at 05:00 and 06:00 UTC; only the one at 1 AM New York time runs
+        if (body.nightly && !body.continued && !isBackupHour()) out = { skipped: "not 1 AM in New York" };
+        else {
+          inBackground(runDriveBackup({ nightly: !!body.nightly, part: Number(body.part) || 1, hadFailure: !!body.hadFailure }));
+          out = { started: true };
+        }
+      }
       else out = await sync();
       return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
     } catch (e) {
