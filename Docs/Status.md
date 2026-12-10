@@ -6,11 +6,11 @@
   2. Upload proof: a utility bill, the NJ trade-name certificate if there is one, and the Stripe invoices HPP-0002 ($300), HPP-0004 ($180) and HPP-0006 ($117.26).
   3. Submit through the appeal link with the statement drafted in the old "Homepaintedplatters.com website" session.
   4. Once it succeeds, add the review link in Settings → Email & auto-reply.
-- **Real-world checks still to report:**
-  - the first real ChatGPT sketch (OpenAI may ask for organization verification, or the `gpt-image-2` model name may need changing via OPENAI_IMAGE_MODEL);
-  - adding real photos to an order;
-  - Print on iPhone. If it does nothing, add a share-sheet fallback in `admin/sketch-local.js` `printImage()`.
-- **Address and phone chips from emails:** confirm they find real customers' addresses.
+- **Print on iPhone** (from the sketch screen): still to report. If it does nothing, add a share-sheet fallback in `admin/sketch-local.js` `printImage()`.
+
+## In progress
+- **Google appeal:** its own session, "Google Business Profile appeal" (`session_01V8F9KXUak9y3bw4GuvKXZK`), walks Chris through it.
+- **Print button on sketches in the order's Photos album:** task session `session_01V8F9KYDZPQCMKDUCZoHwXT`, branch `task/sketch-print`.
 
 ## Later
 - **Use the house logo everywhere** (audit item 18). Chris said "look into it later, remind me every once in a while". A scheduled reminder runs on the 1st, 15th and 29th.
@@ -30,5 +30,6 @@
 - Security audit fixes. The anon role can no longer read `ship_from` or the alert emails.
 
 ## Decisions
+- Confirmed working in real use (Dec 10): ChatGPT sketches, adding real photos to an order, and the "From emails" address and phone chips.
 - The sketch costs about 5–7¢ an image (OpenAI). No price text is shown in the app.
 - The order name stays at full size. On desktop, the status buttons are reformatted to fit instead, and a dropdown is the last resort.
