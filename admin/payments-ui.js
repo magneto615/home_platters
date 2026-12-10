@@ -115,7 +115,13 @@
         return;
       }
       const iv = e.target.closest("[data-inv]");
-      if (iv) { openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal, paid } : { latest }, () => load(r, box)); return; }
+      if (iv) {
+        if (iv.disabled) return;
+        const label = iv.innerHTML; iv.disabled = true; iv.innerHTML = `<span class="spin" style="width:14px;height:14px;vertical-align:-2px;margin-right:8px"></span>Opening invoice…`;
+        try { await openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal, paid } : { latest }, () => load(r, box)); }
+        finally { iv.disabled = false; iv.innerHTML = label; }
+        return;
+      }
       if (e.target.closest("[data-cash]")) { openCash(r, bal, () => load(r, box)); }
     };
   }
@@ -153,13 +159,18 @@
   // ---------- invoice ----------
   async function openInvoice(r, ctx, done) {
     const { esc, toast } = A();
-    const st = await stripeReady();
     const balanceMode = ctx.bal != null;
+    // load everything the screen needs at the same time
+    const [st, ss, pre] = await Promise.all([
+      stripeReady(),
+      A().api.siteList("site_settings").then((x) => x[0] || {}).catch(() => ({})),
+      ctx.latest ? Promise.resolve(null) : prefill(r),
+    ]);
     // start from the last invoice's lines (discounts become editable discount lines) or from the order
     const fromInvoice = (items) => (items || []).map((i) => (Number(i.amount) < 0
       ? { disc: true, label: String(i.label).replace(/\s*\(\d+(\.\d+)?% off\)$/, ""), value: Math.abs(Number(i.amount)), pct: false }
       : { label: i.label, amount: i.amount }));
-    let lines = ctx.latest ? fromInvoice(ctx.latest.items) : await prefill(r);
+    let lines = ctx.latest ? fromInvoice(ctx.latest.items) : pre;
     // shipping usually isn't known for the deposit: make sure the final invoice has a Shipping line to fill in
     if (balanceMode && !lines.some((l) => !l.disc && /shipping/i.test(l.label) && Number(l.amount) > 0)) {
       lines = lines.filter((l) => !(!l.disc && /shipping/i.test(l.label))); lines.push({ label: "Shipping", amount: "" });
@@ -168,7 +179,7 @@
     let mode = balanceMode ? "balance" : "deposit", other = "";
     // sales tax: rate from settings (Card payments screen); a balance invoice repeats the earlier invoice's tax
     let taxRate = 0, taxLabel = "Sales tax";
-    try { const ss = (await A().api.siteList("site_settings"))[0] || {}; taxRate = Number(ss.tax_rate) || 0; taxLabel = ss.tax_label || taxLabel; } catch {}
+    taxRate = Number(ss.tax_rate) || 0; taxLabel = ss.tax_label || taxLabel;
     if (balanceMode) taxRate = Number(ctx.latest.tax_rate) || 0;
     let taxOn = taxRate > 0;
     const w = sheet(balanceMode ? "Final invoice" : "Invoice", `
@@ -246,6 +257,10 @@
         if (!items.length) { toast("Add at least one line with a price"); return; }
         const sub = r2(items.reduce((a, l) => a + l.amount, 0)), tot = r2(sub + (taxOn ? r2(sub * taxRate / 100) : 0)), amt = due();
         if (!(amt > 0) || amt > tot + 0.001) { toast("The amount must be more than $0 and not more than the total"); return; }
+        // anything that settles the order in full: double-check when there's no shipping charge
+        const settles = amt + paidSoFar >= tot - 0.004;
+        const hasShipping = items.some((l) => /shipping/i.test(l.label) && l.amount > 0);
+        if (settles && !hasShipping && !confirm(`Send this ${balanceMode ? "final " : ""}invoice without a shipping charge?\n\nIt will pay the order in full. Tap Cancel to add shipping first.`)) return;
         const b = $("[data-send]"); b.disabled = true; b.textContent = "Sending…";
         try {
           const res = await A().api.gmail({ action: "send_invoice", inquiry_id: r.id, items, amount_due: amt, tax: taxOn, tax_rate: taxRate,
