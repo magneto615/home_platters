@@ -76,3 +76,34 @@ alter table public.invoices add column if not exists pdf_path text;      -- in t
 insert into storage.buckets (id, name, public) values ('invoices', 'invoices', false) on conflict (id) do nothing;
 drop policy if exists "signed-in read invoices" on storage.objects;
 create policy "signed-in read invoices" on storage.objects for select to authenticated using (bucket_id = 'invoices');
+
+-- Automatic order status (only ever moves forward; archived orders are left alone)
+--   invoice sent → Invoiced ('quoted') · any payment (deposit, cash, card) → Painting
+--   tracking number added → Shipped
+create or replace function public.advance_status(p_id uuid, p_to text) returns void language sql security definer set search_path = public as $$
+  update public.inquiries set status = p_to
+  where id = p_id and status <> 'archived'
+    and array_position(array['new','quoted','painting','shipped','delivered'], status)
+      < array_position(array['new','quoted','painting','shipped','delivered'], p_to);
+$$;
+create or replace function public.on_invoice_status() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.inquiry_id is not null and new.status <> 'void' then perform public.advance_status(new.inquiry_id, 'quoted'); end if;
+  return new;
+end $$;
+create or replace function public.on_payment_status() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.inquiry_id is not null then perform public.advance_status(new.inquiry_id, 'painting'); end if;
+  return new;
+end $$;
+create or replace function public.on_tracking_status() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(new.tracking, '') <> '' and coalesce(old.tracking, '') = '' and new.status in ('new','quoted','painting') then new.status := 'shipped'; end if;
+  return new;
+end $$;
+drop trigger if exists invoice_status on public.invoices;
+create trigger invoice_status after insert or update of inquiry_id on public.invoices for each row execute function public.on_invoice_status();
+drop trigger if exists payment_status on public.payments;
+create trigger payment_status after insert or update of inquiry_id on public.payments for each row execute function public.on_payment_status();
+drop trigger if exists tracking_status on public.inquiries;
+create trigger tracking_status before update of tracking on public.inquiries for each row execute function public.on_tracking_status();

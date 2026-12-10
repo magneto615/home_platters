@@ -339,7 +339,7 @@
   // ---------- constants ----------
   const STATUSES = [
     { id: "new",       label: "New" },
-    { id: "quoted",    label: "Quoted" },
+    { id: "quoted",    label: "Invoiced" },
     { id: "painting",  label: "Painting" },
     { id: "shipped",   label: "Shipped" },
     { id: "delivered", label: "Delivered" },
@@ -716,7 +716,10 @@
         const demo = { d3: { invoiced: 150, open: 1, paid: 75 }, d4: { invoiced: 120, open: 0, paid: 120 }, d2: { invoiced: 145, open: 1, paid: 0 } };
         return rows.map((r) => ({ ...r, money: r.money || demo[r.id] }));
       },
-      async update(id, patch) { rows = rows.map((r) => r.id === id ? { ...r, ...patch } : r); return rows.find((r) => r.id === id); },
+      async update(id, patch) {
+        rows = rows.map((r) => r.id === id ? { ...r, ...patch, ...(patch.tracking && !r.tracking && ["new", "quoted", "painting"].includes(r.status) ? { status: "shipped" } : {}) } : r);
+        return rows.find((r) => r.id === id);
+      },
       async insert(row) { const r = { id: "d" + Date.now(), created_at: new Date().toISOString(), photos: [], is_read: true, ...row }; rows.unshift(r); return r; },
       async remove(id) { rows = rows.filter((r) => r.id !== id); },
       async deletePhotos() {},
@@ -1035,6 +1038,14 @@
       return;
     }
 
+    if (e.target.closest("[data-handdeliver]")) {
+      const id = route(); if (!id || !confirm("Mark this order as hand-delivered?")) return;
+      const r = rows.find((x) => x.id === id);
+      const note = `Hand-delivered ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
+      if (await save(id, { status: "delivered", notes: r && r.notes ? `${r.notes}\n${note}` : note }, "Marked delivered")) renderDetail(id);
+      return;
+    }
+
     const rv = e.target.closest("[data-review]");
     if (rv) {
       const r = rows.find((x) => x.id === route()); if (!r) return;
@@ -1327,7 +1338,8 @@
         <div class="section">
           <label class="field"><span>Price</span><input class="input" data-field="price" inputmode="decimal" placeholder="$0" value="${esc(r.price ?? "")}"></label>
           <label class="field"><span>Tracking number${track ? ` · <a href="${esc(track)}" target="_blank" rel="noopener">Track on USPS</a>` : ""}</span>
-            <input class="input" data-field="tracking" placeholder="Add when shipped" value="${esc(r.tracking ?? "")}"></label>
+            <input class="input" data-field="tracking" placeholder="Add when shipped (marks it Shipped)" value="${esc(r.tracking ?? "")}"></label>
+          ${!["delivered", "archived"].includes(r.status) ? `<button class="tool-btn" data-handdeliver style="margin:2px 0 12px">🤝 Mark hand-delivered</button>` : ""}
           <label class="field"><span>Notes</span><textarea class="input" data-field="notes" placeholder="Private notes">${esc(r.notes ?? "")}</textarea></label>
         </div>
 

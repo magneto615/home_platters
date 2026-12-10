@@ -137,6 +137,13 @@
     return lines;
   }
 
+  // mirror the database's automatic status rules right away (they only move forward)
+  const FLOW = ["new", "quoted", "painting", "shipped", "delivered"];
+  function advance(r, to) {
+    if (r.status === "archived" || FLOW.indexOf(r.status) >= FLOW.indexOf(to)) return;
+    r.status = to; if (A().rerender) A().rerender();
+  }
+
   function sheet(title, inner) {
     const w = document.createElement("div"); w.className = "mny-sheet";
     w.innerHTML = `<div class="mny-top"><button data-close>Cancel</button><b>${title}</b><span style="width:60px"></span></div><div class="mny-body">${inner}</div>`;
@@ -229,7 +236,7 @@
           const res = await A().api.gmail({ action: "send_invoice", inquiry_id: r.id, items, amount_due: amt, tax: taxOn, tax_rate: taxRate,
             kind: mode === "other" ? "custom" : mode, message: $("[data-msg]").value.trim(), note: $("[data-note]").value.trim() });
           w.remove(); toast(`Invoice HPP-${res.invoice.number} sent`);
-          r.price = tot; done(); A().reloadThread && A().reloadThread(r.id);
+          r.price = tot; advance(r, "quoted"); done(); A().reloadThread && A().reloadThread(r.id);
         } catch (err) { toast(err.message || "Couldn't send. Try again."); b.disabled = false; drawAsk(); }
       }
     });
@@ -251,7 +258,7 @@
       try {
         await A().api.addPayment({ inquiry_id: r.id, amount: amt, method: "cash", note: w.querySelector("[data-note]").value.trim() || null,
           paid_at: d ? new Date(d + "T12:00:00").toISOString() : new Date().toISOString() });
-        w.remove(); toast(`Cash payment of ${m(amt)} saved`); done();
+        w.remove(); toast(`Cash payment of ${m(amt)} saved`); advance(r, "painting"); done();
       } catch { toast("Couldn't save. Try again."); }
     };
   }
