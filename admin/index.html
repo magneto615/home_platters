@@ -215,6 +215,10 @@
   .row:last-child { border-bottom: 0; }
   .row .k { color: var(--muted); font-size: 13px; flex: none; }
   .row .v { text-align: right; overflow-wrap: anywhere; }
+  .row-select { border: 0; background: none; font: inherit; color: var(--ink); text-align: right; text-align-last: right; padding: 2px 18px 2px 0; max-width: 70%;
+    appearance: none; -webkit-appearance: none; cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: right 6px center, right 1px center; background-size: 5px 5px; background-repeat: no-repeat; }
   .row a { color: var(--ink); text-decoration-color: var(--gold); }
   .msg { white-space: pre-wrap; padding: 12px 0; overflow-wrap: anywhere; }
   .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
@@ -357,6 +361,33 @@
   const safeUrl = (u) => /^https:\/\//i.test(u || "") || /^\/images\//.test(u || "") ? u : null;
   const platterLabel = (p) => PLATTER_LABELS[p] || p || "";
   const standLabel = (s) => STAND_LABELS[(s || "").toLowerCase()] || s || "";
+  // Editable platter / stand on an order: choices come from Edit Website (products & add-ons)
+  let liveChoices = null;
+  function loadChoices() {
+    if (liveChoices || !api.prices) return;
+    liveChoices = { platters: [], stands: [] };
+    api.prices().then((d) => {
+      liveChoices.platters = d.products.flatMap((p) => (p.options && p.options.length ? p.options : [p.name]));
+      liveChoices.stands = d.addons.map((a) => a.name);
+      if (route()) { document.querySelectorAll("select[data-field=platter], select[data-field=stand]").forEach((el) => {
+        const r = rows.find((x) => x.id === route()); if (!r) return;
+        const f = el.dataset.field; el.outerHTML = choiceSelect(f, r[f], f === "platter" ? platterChoices() : standChoices(), f === "platter" ? platterLabel : standLabel);
+      }); }
+    }).catch(() => {});
+  }
+  const platterChoices = () => (liveChoices && liveChoices.platters.length ? liveChoices.platters : PLATTERS);
+  const standChoices = () => (liveChoices && liveChoices.stands.length ? liveChoices.stands : ["Small Plate Stand", "Large Platter Stand"]).concat(["none"]);
+  function choiceSelect(field, current, choices, label) {
+    const cur = current || "", list = choices.slice();
+    const lc = (x) => String(x || "").toLowerCase();
+    // older orders saved short codes ("large", "15x11-oval"): match them to today's names
+    const same = (c) => c === cur || label(c) === label(cur) || (cur.length < 8 && lc(c).startsWith(lc(cur)));
+    if (cur && !list.some(same)) list.unshift(cur); // keep a value that no longer exists visible
+    let picked = false; const sel = (c) => { if (picked || !cur || !same(c)) return false; picked = true; return true; };
+    return `<select class="row-select" data-field="${field}" aria-label="${field}">
+      <option value="" ${cur ? "" : "selected"}>${field === "platter" ? "Not decided" : "Not chosen"}</option>
+      ${list.map((c) => `<option value="${esc(c)}" ${sel(c) ? "selected" : ""}>${esc(c === "none" ? "No stand" : label(c))}</option>`).join("")}</select>`;
+  }
   const money = (n) => n == null || n === "" ? "" : "$" + Number(n).toFixed(Number(n) % 1 ? 2 : 0);
   function relDate(iso) {
     const d = new Date(iso), now = new Date(), mins = (now - d) / 60000;
@@ -1233,8 +1264,8 @@
         <div class="section-title">Order</div>
         <div class="section">
           ${r.came_from ? `<div class="row"><span class="k">Came from</span><span class="v">${esc(r.came_from)}</span></div>` : ""}
-          ${r.platter ? `<div class="row"><span class="k">Platter</span><span class="v">${esc(platterLabel(r.platter))}</span></div>` : ""}
-          ${r.stand ? `<div class="row"><span class="k">Stand</span><span class="v">${esc(standLabel(r.stand))}</span></div>` : ""}
+          <div class="row"><span class="k">Platter</span>${choiceSelect("platter", r.platter, platterChoices(), platterLabel)}</div>
+          <div class="row"><span class="k">Stand</span>${choiceSelect("stand", r.stand, standChoices(), standLabel)}</div>
           ${r.email ? `<div class="row"><span class="k">Email</span><span class="v"><a href="${esc(mail)}">${esc(r.email)}</a></span></div>` : ""}
           ${r.phone ? `<div class="row"><span class="k">Phone</span><span class="v"><a href="${esc(tel)}">${esc(r.phone)}</a></span></div>` : ""}
           ${r.address ? `<div class="row"><span class="k">Address</span><span class="v"><a href="${esc(map)}" target="_blank" rel="noopener">${esc(r.address)}</a></span></div>` : ""}
@@ -1274,6 +1305,7 @@
       window.scrollTo(0, keepY);
     } else if (r.email) loadThread(r.id);
     if (window.HPP_MONEY) window.HPP_MONEY.load(r);
+    loadChoices();
     if (r.email_unread) { r.email_unread = false; updateBadge(); }
   }
 
