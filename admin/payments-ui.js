@@ -150,9 +150,9 @@
     r.status = to; if (A().rerender) A().rerender();
   }
 
-  function sheet(title, inner) {
+  function sheet(title, inner, closeLabel = "Cancel") {
     const w = document.createElement("div"); w.className = "mny-sheet";
-    w.innerHTML = `<div class="mny-top"><button data-close>Cancel</button><b>${title}</b><span style="width:60px"></span></div><div class="mny-body">${inner}</div>`;
+    w.innerHTML = `<div class="mny-top"><button data-close>${closeLabel}</button><b>${title}</b><span style="width:60px"></span></div><div class="mny-body">${inner}</div>`;
     document.body.appendChild(w); w.querySelector("[data-close]").onclick = () => w.remove(); return w;
   }
 
@@ -314,7 +314,7 @@
       ${st.key && st.webhook ? `<div class="mny-st" style="margin-top:22px">Invoices made in Stripe</div>
         <div class="mny-box" style="padding:12px;font-size:13px;color:var(--muted);line-height:1.5">They sync into the matching order (same customer email) automatically.
           <button class="tool-btn" data-syncinv style="margin-top:10px">↻ Sync Stripe invoices now</button></div>
-        <div data-unmatched></div>` : ""}`);
+        <div data-unmatched></div>` : ""}`, "Close");
     (async () => { try { const ss = (await A().api.siteList("site_settings"))[0] || {};
       w.querySelector("[data-taxrate]").value = ss.tax_rate ?? ""; w.querySelector("[data-taxlabel]").value = ss.tax_label || ""; } catch {} })();
     w.querySelector("[data-taxsave]").onclick = async () => {

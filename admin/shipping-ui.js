@@ -142,6 +142,10 @@
               ${r.email ? `<button class="tool-btn" data-mailtrack style="margin-top:10px">✉ Email the tracking link to ${esc((r.name || "the customer").split(" ")[0])}</button>` : ""}
             </div>`;
           $("[data-rates]").remove(); done && done(); A().rerender && A().rerender();
+          // the label is bought: nothing to cancel any more
+          w.querySelector("[data-close]").textContent = "Done";
+          $("[data-out]").insertAdjacentHTML("beforeend", `<button class="mny-go" data-finish style="margin-top:14px">Done</button>`);
+          $("[data-finish]").onclick = () => w.remove();
           const mt = $("[data-mailtrack]");
           if (mt) mt.onclick = async () => {
             mt.disabled = true; mt.textContent = "Sending…";
