@@ -1,6 +1,7 @@
 // Photo → black-and-white line drawing of the house, made by ChatGPT (OpenAI image model) through the
 // `sketch-ai` server function, so the OpenAI key never reaches the phone. About 5–7¢ per drawing.
 //   HPP_SKETCH.open(photos, opts)   photos: [{ label, load: () => Promise<Blob> }]  (can be empty)
+//   HPP_SKETCH.printImage(url, blob?)   print one image filling the page (blob is fetched from url if needed)
 //                                   opts.start: index of the photo to open with (optional)
 // Demo mode (no config.js): makes a quick on-phone outline of the photo instead, marked "Demo".
 (() => {
@@ -75,6 +76,7 @@
         #hpp-print img{max-width:100%;max-height:95vh;object-fit:contain}}`;
     if (typeof window.print === "function") { window.print(); return; }
     // very old browsers without print: hand the image to the share sheet (it has Print)
+    if (!blob) { try { const res = await fetch(url); if (!res.ok) return; blob = await res.blob(); } catch { return; } }
     const file = new File([blob], "House sketch.png", { type: "image/png" });
     try { if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: "House sketch" }); } catch {}
   }
@@ -245,5 +247,5 @@
     if (start >= 0 && start < photos.length) usePhoto(start);
   }
 
-  window.HPP_SKETCH = { open };
+  window.HPP_SKETCH = { open, printImage };
 })();
