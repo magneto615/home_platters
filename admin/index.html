@@ -831,7 +831,9 @@
       async prices() { return { products: [{ name: "Large Platter", price: 150, options: ['15" x 11" Oval', '15" x 11" Rectangle'] }, { name: '11" Plate', price: 130, options: [] }], addons: [{ name: "Large Platter Stand", price: 20 }, { name: "Small Plate Stand", price: 15 }] }; },
       async gmail(body) {
         await new Promise((r) => setTimeout(r, 400));
-        if (body.action === "status") return { configured: true, connected: true, email: "order@homepaintedplatters.com", last_sync_at: new Date().toISOString() };
+        if (body.action === "status") return { configured: true, connected: true, email: "order@homepaintedplatters.com", last_sync_at: new Date().toISOString(),
+          drive_backup: { folder_url: "https://drive.google.com/drive/folders/demo", last_at: new Date(Date.now() - 1800e3).toISOString(), summary: { orders: 6, files_total: 23, remaining: 0 }, error: null, running: false } };
+        if (body.action === "drive_backup_now") return { started: true };
         if (body.action === "send_invoice") {
           const total = body.items.reduce((a, i) => a + Number(i.amount), 0), number = 1000 + demoMoney.invoices.length + 1;
           const tx = body.tax ? Math.round(total * body.tax_rate) / 100 : 0;

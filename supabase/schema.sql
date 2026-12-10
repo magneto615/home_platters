@@ -71,3 +71,7 @@ create policy "signed-in users upload inquiry photos" on storage.objects
 
 -- separate shipping address (added later)
 alter table public.inquiries add column if not exists ship_address text;
+
+-- Contact-form spam guard: salted hash of the sender's IP (never the IP itself), to limit repeat senders
+alter table public.inquiries add column if not exists client_hash text;
+create index if not exists inquiries_client_hash_idx on public.inquiries (client_hash, created_at desc);
