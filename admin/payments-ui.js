@@ -41,6 +41,11 @@
     .mny-line .l{flex:1}.mny-line .a{width:88px;text-align:right}
     .mny-line .rm{border:0;background:none;color:var(--muted);font-size:16px;padding:4px 2px}
     .mny-add{border:0;background:none;color:var(--gold);font-weight:600;font-size:14px;padding:10px 0}
+    .mny-adds{display:flex;gap:18px}
+    .mny-calc{font-size:13px;color:#1E7A3C;white-space:nowrap}
+    .mny-unit{display:flex;border:1px solid #d9d2cb;border-radius:8px;overflow:hidden;flex:none}
+    .mny-unit button{border:0;background:#fff;width:30px;padding:5px 0;font-size:14px;color:#5d544e}
+    .mny-unit button[aria-pressed="true"]{background:#3c3c3c;color:#fff}
     .mny-total{display:flex;justify-content:space-between;padding:10px 0;font-weight:600}
     .mny-seg{display:flex;border:1px solid #d9d2cb;border-radius:10px;overflow:hidden;margin:10px 0}
     .mny-seg button{flex:1;border:0;background:#fff;padding:9px 2px;font-size:13px;color:#5d544e}
@@ -139,13 +144,21 @@
       <button class="mny-go" data-send>Send invoice</button>
       <p style="font-size:12px;color:var(--muted);text-align:center;margin-top:8px">Emailed to ${esc(r.email)} with a “Pay by card” button (card, Apple Pay, Google Pay).</p>`);
     const $ = (s) => w.querySelector(s);
-    const total = () => r2(lines.reduce((a, l) => a + (Number(l.amount) || 0), 0));
+    // discount lines: { disc: true, label, value, pct } — typed as a positive number, $ or % of the items
+    const itemsSum = () => lines.filter((l) => !l.disc).reduce((a, l) => a + (Number(l.amount) || 0), 0);
+    const amountOf = (l) => { if (!l.disc) return Number(l.amount) || 0; const v = Math.abs(Number(l.value) || 0); return -r2(l.pct ? itemsSum() * v / 100 : v); };
+    const total = () => r2(lines.reduce((a, l) => a + amountOf(l), 0));
+    const calcText = (l) => (Number(l.value) ? "−" + m(-amountOf(l)) : "");
     const due = () => mode === "full" ? total() : mode === "deposit" ? r2(total() / 2) : mode === "balance" ? r2(ctx.bal) : r2(Number(other) || 0);
     function drawLines() {
-      $("[data-lines]").innerHTML = lines.map((l, i) => `<div class="mny-line"><input class="l" data-i="${i}" data-k="label" value="${esc(l.label)}" placeholder="Item" ${balanceMode ? "readonly" : ""}>
+      $("[data-lines]").innerHTML = lines.map((l, i) => l.disc ? `<div class="mny-line mny-disc"><input class="l" data-i="${i}" data-k="label" value="${esc(l.label)}" placeholder="Discount">
+          <span class="mny-calc" data-calc="${i}">${calcText(l)}</span>
+          <span class="mny-unit"><button type="button" data-unit="${i}" data-u="$" aria-pressed="${!l.pct}">$</button><button type="button" data-unit="${i}" data-u="%" aria-pressed="${!!l.pct}">%</button></span>
+          <input class="a" style="width:56px" data-i="${i}" data-k="value" inputmode="decimal" value="${esc(l.value ?? "")}" placeholder="0">
+          <button class="rm" data-rm="${i}" aria-label="Remove discount">✕</button></div>` : `<div class="mny-line"><input class="l" data-i="${i}" data-k="label" value="${esc(l.label)}" placeholder="Item" ${balanceMode ? "readonly" : ""}>
           <input class="a" data-i="${i}" data-k="amount" inputmode="decimal" value="${l.amount === "" ? "" : esc(l.amount)}" placeholder="$0" ${balanceMode ? "readonly" : ""}>
           ${balanceMode ? "" : `<button class="rm" data-rm="${i}" aria-label="Remove line">✕</button>`}</div>`).join("") +
-        (balanceMode ? "" : `<button class="mny-add" data-addline>+ Add line or discount (use a minus amount)</button>`) +
+        (balanceMode ? "" : `<div class="mny-adds"><button class="mny-add" data-addline>+ Add line</button><button class="mny-add" data-adddisc>+ Add discount</button></div>`) +
         `<div class="mny-total"><span>Total</span><span data-total>${m(total())}</span></div>`;
     }
     function drawAsk() {
@@ -161,16 +174,26 @@
     drawLines(); drawAsk();
     w.addEventListener("input", (e) => {
       const el = e.target;
-      if (el.dataset.k) { lines[Number(el.dataset.i)][el.dataset.k] = el.dataset.k === "amount" ? el.value.replace(/[^0-9.\-]/g, "") : el.value; $("[data-total]").textContent = m(total()); drawAsk(); }
+      if (el.dataset.k) {
+        const k = el.dataset.k; lines[Number(el.dataset.i)][k] = k === "amount" || k === "value" ? el.value.replace(/[^0-9.]/g, "") : el.value;
+        lines.forEach((l, i) => { if (l.disc) { const c = w.querySelector(`[data-calc="${i}"]`); if (c) c.textContent = calcText(l); } });
+        $("[data-total]").textContent = m(total()); drawAsk();
+      }
       if (el.matches("[data-note]")) { el.dataset.edited = el.value ? "1" : ""; }
       if (el.matches("[data-other]")) { other = el.value.replace(/[^0-9.]/g, ""); $("[data-send]").textContent = `Send invoice for ${m(due())}`; $("[data-send]").disabled = !(st.key && st.webhook) || !(due() > 0); }
     });
     w.addEventListener("click", async (e) => {
       if (e.target.closest("[data-addline]")) { lines.push({ label: "", amount: "" }); drawLines(); return; }
+      if (e.target.closest("[data-adddisc]")) { lines.push({ disc: true, label: "Discount", value: "", pct: false }); drawLines(); drawAsk();
+        const ins = w.querySelectorAll('.mny-disc input[data-k="value"]'); ins[ins.length - 1]?.focus(); return; }
+      const un = e.target.closest("[data-unit]"); if (un) { lines[Number(un.dataset.unit)].pct = un.dataset.u === "%"; drawLines(); drawAsk(); return; }
       const rm = e.target.closest("[data-rm]"); if (rm) { lines.splice(Number(rm.dataset.rm), 1); drawLines(); drawAsk(); return; }
       const md = e.target.closest("[data-mode]"); if (md) { mode = md.dataset.mode; drawAsk(); return; }
       if (e.target.closest("[data-send]")) {
-        const items = lines.filter((l) => String(l.label).trim() && l.amount !== "" && Number.isFinite(Number(l.amount))).map((l) => ({ label: String(l.label).trim(), amount: r2(l.amount) }));
+        const items = lines.map((l) => l.disc
+            ? (Number(l.value) ? { label: (String(l.label).trim() || "Discount") + (l.pct ? ` (${Number(l.value)}% off)` : ""), amount: amountOf(l) } : null)
+            : (String(l.label).trim() && l.amount !== "" && Number.isFinite(Number(l.amount)) ? { label: String(l.label).trim(), amount: r2(l.amount) } : null))
+          .filter(Boolean);
         if (!items.length) { toast("Add at least one line with a price"); return; }
         const amt = due(), tot = r2(items.reduce((a, l) => a + l.amount, 0));
         if (!(amt > 0) || amt > tot + 0.001) { toast("The amount must be more than $0 and not more than the total"); return; }
