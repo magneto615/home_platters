@@ -81,7 +81,7 @@
   .tabbar svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .tabbar button[aria-current="page"] { color: var(--ink); }
   .tabbar button[aria-current="page"] svg { stroke: var(--gold); }
-  #list-pane { display: none; }
+  #list-pane, #list-resizer { display: none; }
   .tabbar .side-brand { display: none; }
 
   /* website preview */
@@ -329,6 +329,11 @@
     body.split #list-pane .card { padding: 12px; }
     body.split #list-pane .card.sel { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); background: #FFFDF9; }
     body.split #list-pane .card-msg { -webkit-line-clamp: 2; }
+    body.split #list-resizer { display: block; flex: none; width: 10px; margin: 0 -5px; position: sticky; top: var(--hdr-h, 64px);
+      height: calc(100vh - var(--hdr-h, 64px)); cursor: col-resize; z-index: 3; touch-action: none; }
+    body.split #list-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: transparent; transition: background .15s; }
+    body.split #list-resizer:hover::after, body.resizing #list-resizer::after { background: var(--gold); }
+    body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
     body.split main { flex: 1; min-width: 0; max-width: none; margin: 0; padding: 8px 40px 80px; }
     body.split main > * { max-width: 860px; margin-left: auto; margin-right: auto; }
     body.split .fab { left: calc(var(--side-w) + var(--list-w) - 76px); right: auto; bottom: 24px; }
@@ -407,6 +412,7 @@
   <div id="push-card"></div>
   <div id="split">
     <aside id="list-pane" aria-label="Orders"><div id="list-items"></div></aside>
+    <div id="list-resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize the order list" title="Drag to resize · double-click to reset"></div>
     <main id="view"></main>
   </div>
   <button class="fab" id="add" aria-label="Add order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -889,6 +895,27 @@
   desk.addEventListener?.("change", () => render());
   const isSplit = () => document.body.classList.contains("split");
   const listBox = () => (isSplit() ? $("list-items") : $("view"));
+  // drag the line between the list and the open order to make the list wider or narrower (remembered)
+  (function listResizer() {
+    const bar = $("list-resizer"), root = document.documentElement, KEY = "hpp-list-w";
+    const sideW = () => parseFloat(getComputedStyle(root).getPropertyValue("--side-w")) || 0;
+    const clamp = (w) => Math.round(Math.max(280, Math.min(w, window.innerWidth - sideW() - 420)));
+    const apply = (w) => { if (w) root.style.setProperty("--list-w", clamp(w) + "px"); else root.style.removeProperty("--list-w"); };
+    let saved = 0; try { saved = Number(localStorage.getItem(KEY)) || 0; } catch {}
+    apply(saved);
+    window.addEventListener("resize", () => apply(saved));
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return; e.preventDefault();
+      bar.setPointerCapture(e.pointerId); document.body.classList.add("resizing");
+      const move = (ev) => { saved = clamp(ev.clientX - sideW()); apply(saved); };
+      const up = () => {
+        bar.removeEventListener("pointermove", move); bar.removeEventListener("pointerup", up); bar.removeEventListener("pointercancel", up);
+        document.body.classList.remove("resizing"); try { localStorage.setItem(KEY, String(saved)); } catch {}
+      };
+      bar.addEventListener("pointermove", move); bar.addEventListener("pointerup", up); bar.addEventListener("pointercancel", up);
+    });
+    bar.addEventListener("dblclick", () => { saved = 0; apply(0); try { localStorage.removeItem(KEY); } catch {} });
+  })();
   function setSplit(on) {
     document.body.classList.toggle("split", on);
     const lc = $("list-controls"), pane = $("list-pane"), hdr = document.querySelector("header");
