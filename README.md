@@ -161,3 +161,10 @@ Platters – Inquiries" Google Sheet in order@'s Drive.
   app runs on built-in demo data.
 - If prices or gallery change a lot, the daily `refresh-static` job updates `index.html`; run it by hand
   from GitHub → Actions if you need it sooner.
+
+## Orders: addresses, phone numbers and Settings
+
+- Each order has a **House address** (from the website form) and a separate **Shipping address**. If the shipping address is empty, labels ship to the house address.
+- The app looks through what the customer wrote (their emails, not the quoted replies, and the website message) for street addresses and phone numbers. Anything it finds shows under an **empty** field as a "From emails" chip; tap it to fill the field.
+- An address typed or corrected on the **Ship** screen is saved to the order as its shipping address. The Shipping tab also has its own Shipping address field.
+- **Settings** has its own tab: Card payments, Stats, Email & auto-reply, Team, password and notifications. Only the announcement banner, lead time and main photo stay in Edit Website, at the top.

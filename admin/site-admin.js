@@ -282,6 +282,13 @@ Eleni`;
     view().innerHTML = `
       <p class="site-note">Changes show on <a href="/" target="_blank" rel="noopener">homepaintedplatters.com</a> as soon as you save.</p>
 
+      <div class="section">
+        <div class="srow"><div class="srow-main" data-edit="settings">
+          <div class="srow-name">Announcement, lead time &amp; main photo</div>
+          <div class="srow-sub">${s.banner_text ? "Banner: " + esc(s.banner_text) : "No banner"} · ${esc(s.lead_time || "")}</div>
+        </div></div>
+      </div>
+
       <div class="section-title">Products &amp; prices</div>
       <div class="section">
         ${p.map((r, i) => row("product", r, i, p, esc(money(r.price) + (r.price_suffix || "")))).join("")}
@@ -310,14 +317,15 @@ Eleni`;
             </div>`).join("")}
         </div>
         <button class="add-row" data-new="gallery">+ Add photo</button>
-      </div>
+      </div>`;
+  }
 
-      <div class="section-title">General</div>
+  // ---------- settings (its own tab) ----------
+  function renderSettings() {
+    const s = data.settings;
+    view().innerHTML = `
+      <div class="section-title">Business</div>
       <div class="section">
-        <div class="srow"><div class="srow-main" data-edit="settings">
-          <div class="srow-name">Announcement, lead time &amp; main photo</div>
-          <div class="srow-sub">${s.banner_text ? "Banner: " + esc(s.banner_text) : "No banner"} · ${esc(s.lead_time || "")}</div>
-        </div></div>
         <div class="srow"><div class="srow-main" data-card-payments>
           <div class="srow-name">Card payments</div>
           <div class="srow-sub">Stripe connection for invoices paid by card</div>
@@ -330,6 +338,10 @@ Eleni`;
           <div class="srow-name">Email &amp; auto-reply</div>
           <div class="srow-sub">${s.auto_reply_enabled ? "Auto-reply on" : "Auto-reply off"} · Gmail connection for order emails</div>
         </div></div>
+      </div>
+
+      <div class="section-title">Account</div>
+      <div class="section">
         <div class="srow"><div class="srow-main" data-team>
           <div class="srow-name">Team</div>
           <div class="srow-sub">Who can sign in to this app · invite or remove people</div>
@@ -432,10 +444,10 @@ Eleni`;
         <div class="section">${imageBlock(r.hero_image_url, "Change main photo")}</div>`;
     }
 
-    const titles = { product: "Product", addon: "Stand / add-on", gallery: "Gallery photo", settings: "General" };
+    const titles = { product: "Product", addon: "Stand / add-on", gallery: "Gallery photo", settings: "Announcement &amp; main photo" };
     view().innerHTML = `
       <form class="detail" id="site-form" data-kind="${kind}" data-id="${esc(isNew ? "" : r.id)}" autocomplete="off">
-        <h2>${isNew ? "New " + titles[kind].toLowerCase() : esc(kind === "settings" ? "General" : (r.name || r.title || titles[kind]))}</h2>
+        <h2>${isNew ? "New " + titles[kind].toLowerCase() : (kind === "settings" ? titles.settings : esc(r.name || r.title || titles[kind]))}</h2>
         ${body}
         <div class="form-actions"><button class="btn" type="submit">Save</button></div>
         ${!isNew && kind !== "settings" ? `<button type="button" class="link-btn danger" data-delete>Delete</button>` : ""}
@@ -640,6 +652,7 @@ Eleni`;
     else if (hash === "#/site/team") renderTeam();
     else if (hash === "#/site/password") renderPassword();
     else if (hash === "#/site/email") renderEmail();
+    else if (hash === "#/site/more") renderSettings();
     else renderOverview();
   }
 
@@ -744,7 +757,7 @@ Eleni`;
           auto_reply_subject: f.auto_reply_subject.value.trim(), auto_reply_body: f.auto_reply_body.value.replace(/\s+$/, ""),
           review_link: f.review_link.value.trim() || null, review_subject: f.review_subject.value.trim() || null,
           review_body: (f.review_body.value.replace(/\s+$/, "") === REVIEW_DEFAULT ? "" : f.review_body.value.replace(/\s+$/, "")) || null }, on ? "Saved. Auto-reply is on" : "Saved");
-        location.hash = "#/site";
+        location.hash = "#/site/more";
       } catch (err) { toast("Couldn't save. Try again."); btn.disabled = false; }
       return;
     }
@@ -753,7 +766,7 @@ Eleni`;
       const f = e.target;
       if (f.pw1.value !== f.pw2.value) { toast("The passwords don't match"); return; }
       const btn = f.querySelector("button"); btn.disabled = true;
-      try { await api.setPassword(f.pw1.value); toast("Password changed"); location.hash = "#/site"; }
+      try { await api.setPassword(f.pw1.value); toast("Password changed"); location.hash = "#/site/more"; }
       catch (err) { toast(err?.message || "Couldn't change the password"); btn.disabled = false; }
       return;
     }

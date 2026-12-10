@@ -441,6 +441,7 @@
     <button data-go="#/" id="nav-orders" title="Orders"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Orders<span class="nav-count" id="nav-count" hidden></span></button>
     <button data-go="#/site" id="nav-site" title="Edit Website"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>Edit Website</button>
     <button data-go="#/view" id="nav-view" title="View Website"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>View Website</button>
+    <button data-go="#/site/more" id="nav-settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
   </nav>
 </div>
 
@@ -951,13 +952,16 @@
     document.documentElement.style.setProperty("--hdr-h", hdr.offsetHeight + "px");
   }
 
+  // Settings tab: these pages open from it, and Back returns to it
+  const SETTINGS_PAGES = ["#/site/more", "#/site/team", "#/site/password", "#/site/email", "#/stats"];
   function render() {
     const h = location.hash;
     const inSite = h.startsWith("#/site");
     const inView = h === "#/view";
     const inStats = h === "#/stats";
     const mark = (el, on) => { if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); };
-    mark($("nav-orders"), !inSite && !inView && !inStats); mark($("nav-site"), inSite || inStats); mark($("nav-view"), inView);
+    const inSettings = inStats || SETTINGS_PAGES.includes(h);
+    mark($("nav-orders"), !inSite && !inView && !inStats); mark($("nav-site"), inSite && !inSettings); mark($("nav-view"), inView); mark($("nav-settings"), inSettings);
     setSplit(desk.matches && !inSite && !inView && !inStats);
     if (inStats) {
       document.body.classList.remove("previewing");
@@ -976,10 +980,10 @@
       return;
     }
     if (inSite) {
-      $("back").classList.toggle("hidden", h === "#/site");
+      $("back").classList.toggle("hidden", h === "#/site" || h === "#/site/more");
       $("list-controls").classList.add("hidden");
       $("add").classList.add("hidden");
-      $("title").textContent = h === "#/site" ? "Edit Website" : "";
+      $("title").textContent = h === "#/site" ? "Edit Website" : h === "#/site/more" ? "Settings" : "";
       if (window.HPP_SITE) window.HPP_SITE.render(h);
       return;
     }
@@ -1332,7 +1336,7 @@
     if (res && res.connected) { mailCache[inquiryId] = res.messages || []; const rr = rows.find((x) => String(x.id) === String(inquiryId)); if (rr) paintSuggestions(rr); }
     if (route() !== inquiryId || !$("email-thread")) return;
     if (!res.connected) {
-      box.innerHTML = `<div class="mail-note">Connect Gmail to see and reply to emails here: <a href="#/site/email">Edit Website → General → Email</a>.</div>`;
+      box.innerHTML = `<div class="mail-note">Connect Gmail to see and reply to emails here: <a href="#/site/email">Settings → Email &amp; auto-reply</a>.</div>`;
       return;
     }
     box.innerHTML = `
@@ -1818,12 +1822,12 @@
     window.addEventListener("hashchange", () => setTimeout(settle, 50));
   })();
 
-  $("back").addEventListener("click", () => { const h = location.hash; location.hash = h.startsWith("#/site/") || h === "#/stats" ? "#/site" : ""; });
+  $("back").addEventListener("click", () => { const h = location.hash; location.hash = SETTINGS_PAGES.includes(h) ? "#/site/more" : h.startsWith("#/site/") ? "#/site" : ""; });
   document.querySelector(".tabbar").addEventListener("click", (e) => {
     const b = e.target.closest("[data-go]"); if (!b) return;
-    if (b.dataset.go === "#/site" && window.HPP_SITE) {
+    if ((b.dataset.go === "#/site" || b.dataset.go === "#/site/more") && window.HPP_SITE) {
       window.HPP_SITE.reset();
-      if (location.hash === "#/site") { render(); return; }   // already there: just reload
+      if (location.hash === b.dataset.go) { render(); return; }   // already there: just reload
     }
     location.hash = b.dataset.go === "#/" ? "" : b.dataset.go;
     if (b.dataset.go === "#/") render();
