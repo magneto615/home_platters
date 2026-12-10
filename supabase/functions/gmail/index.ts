@@ -12,6 +12,7 @@
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { autoReplyHtml, invoiceHtml } from "./email-template.ts";
+import { invoicePdf } from "./invoice-pdf.ts";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -615,37 +616,59 @@ Deno.serve(async (req) => {
         const items = (Array.isArray(body.items) ? body.items : []).slice(0, 20)
           .map((i: Dict) => ({ label: String(i.label ?? "").trim().slice(0, 120), amount: Math.round(Number(i.amount) * 100) / 100 }))
           .filter((i: Dict) => i.label && Number.isFinite(i.amount));
-        const total = Math.round(items.reduce((a: number, i: Dict) => a + i.amount, 0) * 100) / 100;
-        const due = Math.round(Number(body.amount_due) * 100) / 100;
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        const subtotal = r2(items.reduce((a: number, i: Dict) => a + i.amount, 0));
+        const s = await settings();
+        const taxRate = body.tax === false ? 0 : Math.max(0, Math.min(20, Number(body.tax_rate ?? s.tax_rate ?? 0) || 0));
+        const tax = r2(subtotal * taxRate / 100);
+        const total = r2(subtotal + tax);
+        const due = r2(Number(body.amount_due));
         const kind = ["full", "deposit", "balance", "custom"].includes(body.kind) ? body.kind : "full";
-        if (!items.length || total <= 0) return json({ error: "Add at least one line with a price." }, 400);
+        if (!items.length || subtotal <= 0) return json({ error: "Add at least one line with a price." }, 400);
         if (!(due > 0) || due > total + 0.001) return json({ error: "The amount due must be more than $0 and not more than the total." }, 400);
-        const { data: inq } = await admin.from("inquiries").select("id,email,name,platter").eq("id", body.inquiry_id).maybeSingle();
+        const { data: inq } = await admin.from("inquiries").select("id,email,name,platter,address").eq("id", body.inquiry_id).maybeSingle();
         if (!inq?.email) return json({ error: "This order has no email address." }, 400);
+        const { data: pays } = await admin.from("payments").select("amount").eq("inquiry_id", inq.id);
+        const paidSoFar = r2((pays ?? []).reduce((a: number, p: Dict) => a + Number(p.amount), 0));
         const { data: inv, error: ie } = await admin.from("invoices")
-          .insert({ inquiry_id: inq.id, items, total, amount_due: due, kind, note: body.note ? String(body.note).slice(0, 400) : null })
+          .insert({ inquiry_id: inq.id, items, subtotal, tax_rate: taxRate || null, tax_amount: tax || null, total, amount_due: due, kind,
+            note: body.note ? String(body.note).slice(0, 400) : null })
           .select("id,number,token,created_at").single();
         if (ie || !inv) return json({ error: "Couldn't create the invoice." }, 500);
-        const s = await settings();
         const first = niceFirstName(inq.name);
         const dueLabel = kind === "deposit" ? "Deposit due now" : kind === "balance" ? "Balance due now" : "Due now";
+        const taxLabel = String(s.tax_label || "Sales tax");
         const m = (n: number) => "$" + n.toFixed(2);
-        const message = String(body.message ?? "").trim() || `Hi ${first},\n\nHere's your invoice. You can pay securely by card, Apple Pay or Google Pay with the button below.\n\nThank you!\nEleni`;
+        const message = String(body.message ?? "").trim() || `Hi ${first},\n\nHere's your invoice (a PDF copy is attached). You can pay securely by card, Apple Pay or Google Pay with the button below.\n\nThank you!\nEleni`;
         const payUrl = `https://www.homepaintedplatters.com/pay.html?t=${inv.token}`;
         const date = new Date(inv.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
         const subject = `Invoice HPP-${inv.number} from Home Painted Platters`;
         const text = `${message}\n\nInvoice HPP-${inv.number} · ${date}\n` + items.map((i: Dict) => `${i.label}: ${m(i.amount)}`).join("\n") +
+          (tax ? `\nSubtotal: ${m(subtotal)}\n${taxLabel} (${taxRate}%): ${m(tax)}` : "") +
           `\nTotal: ${m(total)}` + (due !== total ? `\n${dueLabel}: ${m(due)}` : "") + (body.note ? `\n\n${body.note}` : "") + `\n\nPay by card: ${payUrl}`;
+        // PDF copy: attached to the email and kept for the app
+        let pdfB64 = "", pdfPath: string | null = null;
+        try {
+          const bytes = await invoicePdf({ number: inv.number, date, customer: { name: inq.name, email: inq.email, address: inq.address },
+            items, subtotal, taxLabel, taxRate, tax, total, amountDue: due, dueLabel,
+            paid: kind === "balance" ? paidSoFar : 0, note: body.note ? String(body.note) : "", payUrl });
+          pdfB64 = bytesToB64(bytes);
+          const path = `${inq.id}/HPP-${inv.number}.pdf`;
+          const { error: ue } = await admin.storage.from("invoices").upload(path, bytes, { contentType: "application/pdf", upsert: true });
+          if (!ue) { pdfPath = path; await admin.from("invoices").update({ pdf_path: path }).eq("id", inv.id); }
+        } catch (e) { console.error("invoice pdf", e); }
         const convo = await conversation(token, auth.email, inq.email.toLowerCase());
         const last = convo[convo.length - 1];
         const sent = await sendMail(token, {
           fromName: s.email_from_name || "Home Painted Platters", fromEmail: auth.email, to: inq.email,
           subject, body: text, threadId: last?.threadId, inReplyTo: last?.messageId || undefined,
-          html: invoiceHtml({ number: inv.number, date, items, total, amount_due: due, dueLabel, note: body.note ? String(body.note) : "", message, payUrl, subject }),
+          html: invoiceHtml({ number: inv.number, date, items, subtotal, tax, taxRate, taxLabel, total, amount_due: due, dueLabel,
+            note: body.note ? String(body.note) : "", message, payUrl, subject }),
+          attachments: pdfB64 ? [{ filename: `Invoice HPP-${inv.number}.pdf`, mimeType: "application/pdf", data: pdfB64 }] : [],
         });
         const full = await gmail(token, `messages/${sent.id}?format=full`);
         await admin.from("inquiries").update({ last_email_at: new Date().toISOString(), price: total }).eq("id", inq.id);
-        return json({ ok: true, message: parseMessage(full, auth.email), invoice: { id: inv.id, number: inv.number } });
+        return json({ ok: true, message: parseMessage(full, auth.email), invoice: { id: inv.id, number: inv.number, pdf_path: pdfPath } });
       }
 
       case "review_request": {

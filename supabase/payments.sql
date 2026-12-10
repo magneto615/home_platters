@@ -65,3 +65,14 @@ select q.id as inquiry_id,
        coalesce((select sum(p.amount) from public.payments p where p.inquiry_id = q.id), 0) as paid
 from public.inquiries q;
 grant select on public.order_money to authenticated;
+
+-- Sales tax and PDF copies
+alter table public.site_settings add column if not exists tax_rate numeric(6,3) not null default 6.625;   -- percent
+alter table public.site_settings add column if not exists tax_label text not null default 'NJ sales tax';
+alter table public.invoices add column if not exists subtotal numeric(10,2);
+alter table public.invoices add column if not exists tax_rate numeric(6,3);
+alter table public.invoices add column if not exists tax_amount numeric(10,2);
+alter table public.invoices add column if not exists pdf_path text;      -- in the private "invoices" storage bucket
+insert into storage.buckets (id, name, public) values ('invoices', 'invoices', false) on conflict (id) do nothing;
+drop policy if exists "signed-in read invoices" on storage.objects;
+create policy "signed-in read invoices" on storage.objects for select to authenticated using (bucket_id = 'invoices');

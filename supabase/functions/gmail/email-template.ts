@@ -49,6 +49,7 @@ export function invoiceHtml(o) {
     <td class="hpp-text" align="right" style="padding:9px 0;border-bottom:1px solid #EFEBE6;font-size:15px;color:#3C3C3C;white-space:nowrap;${style}">${r}</td></tr>`;
   const table = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:Helvetica,Arial,sans-serif;margin:6px 0 4px;">
       ${o.items.map((i) => row(i.label, m(i.amount))).join("")}
+      ${o.tax ? row("Subtotal", m(o.subtotal)) + row(`${o.taxLabel || "Sales tax"} (${o.taxRate}%)`, m(o.tax)) : ""}
       ${row("Total", m(o.total), "font-weight:bold;")}
       ${o.amount_due !== o.total ? row(o.dueLabel, m(o.amount_due), "font-weight:bold;color:#8C6A3E;border-bottom:0;") : ""}
     </table>`;

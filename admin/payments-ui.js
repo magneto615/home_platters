@@ -80,7 +80,7 @@
           <small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "voided" : "open"} · made in Stripe</small></span>
           <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.total)}</span></div>`
         : `<div class="mny-it"><span class="mny-ic" style="background:#C9A56D">✉</span>
-        <span class="t">Invoice HPP-${i.number}${i.kind === "deposit" ? " · deposit" : i.kind === "balance" ? " · balance" : ""}<small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "cancelled" : "sent"}</small></span>
+        <span class="t">Invoice HPP-${i.number}${i.kind === "deposit" ? " · deposit" : i.kind === "balance" ? " · balance" : ""}<small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "cancelled" : "sent"}${i.pdf_path ? ` · <a href="#" data-pdf="${esc(i.pdf_path)}" style="color:var(--gold);font-weight:600">PDF</a>` : ""}</small></span>
         <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.amount_due)}</span>
         ${i.status === "sent" ? `<button class="x" data-void="${esc(i.id)}" aria-label="Cancel invoice">✕</button>` : ""}</div>` })),
       ...data.payments.map((p) => ({ when: p.paid_at, html: `<div class="mny-it"><span class="mny-ic" style="background:${p.method === "stripe" ? "#635BFF" : "#2E7D4F"}">${p.method === "stripe" ? "💳" : "💵"}</span>
@@ -105,6 +105,14 @@
         const card = u.dataset.method === "stripe";
         if (!confirm(card ? "Remove this card payment from the records? This does NOT refund the customer (do refunds in Stripe)." : "Remove this cash payment?")) return;
         try { await A().api.removePayment(u.dataset.unpay); load(r, box); } catch { A().toast("Couldn't remove. Try again."); } return;
+      }
+      const pdf = e.target.closest("[data-pdf]");
+      if (pdf) {
+        e.preventDefault();
+        const win = window.open("", "_blank"); // open right away so the phone doesn't block it
+        try { const u = await A().api.invoicePdf(pdf.dataset.pdf); if (win) win.location = u; else location.href = u; }
+        catch { if (win) win.close(); A().toast("Couldn't open the PDF"); }
+        return;
       }
       const iv = e.target.closest("[data-inv]");
       if (iv) { openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal } : { latest }, () => load(r, box)); return; }
@@ -142,6 +150,11 @@
     const balanceMode = ctx.bal != null;
     let lines = balanceMode ? (ctx.latest.items || []).map((i) => ({ ...i })) : ctx.latest ? (ctx.latest.items || []).map((i) => ({ ...i })) : await prefill(r);
     let mode = balanceMode ? "balance" : "deposit", other = "";
+    // sales tax: rate from settings (Card payments screen); a balance invoice repeats the earlier invoice's tax
+    let taxRate = 0, taxLabel = "Sales tax";
+    try { const ss = (await A().api.siteList("site_settings"))[0] || {}; taxRate = Number(ss.tax_rate) || 0; taxLabel = ss.tax_label || taxLabel; } catch {}
+    if (balanceMode) taxRate = Number(ctx.latest.tax_rate) || 0;
+    let taxOn = taxRate > 0;
     const w = sheet(balanceMode ? "Balance invoice" : "Invoice", `
       ${st.key && st.webhook ? "" : `<div class="mny-warn">Card payments aren't connected yet. Finish setup in <b>Edit Website → General → Card payments</b> first.</div>`}
       <div class="mny-st">Items</div><div class="mny-box" data-lines></div>
@@ -154,7 +167,9 @@
     // discount lines: { disc: true, label, value, pct } — typed as a positive number, $ or % of the items
     const itemsSum = () => lines.filter((l) => !l.disc).reduce((a, l) => a + (Number(l.amount) || 0), 0);
     const amountOf = (l) => { if (!l.disc) return Number(l.amount) || 0; const v = Math.abs(Number(l.value) || 0); return -r2(l.pct ? itemsSum() * v / 100 : v); };
-    const total = () => r2(lines.reduce((a, l) => a + amountOf(l), 0));
+    const subtotal = () => r2(lines.reduce((a, l) => a + amountOf(l), 0));
+    const tax = () => (taxOn ? r2(subtotal() * taxRate / 100) : 0);
+    const total = () => r2(subtotal() + tax());
     const calcText = (l) => (Number(l.value) ? "−" + m(-amountOf(l)) : "");
     const due = () => mode === "full" ? total() : mode === "deposit" ? r2(total() / 2) : mode === "balance" ? r2(ctx.bal) : r2(Number(other) || 0);
     function drawLines() {
@@ -166,6 +181,10 @@
           <input class="a" data-i="${i}" data-k="amount" inputmode="decimal" value="${l.amount === "" ? "" : esc(l.amount)}" placeholder="$0" ${balanceMode ? "readonly" : ""}>
           ${balanceMode ? "" : `<button class="rm" data-rm="${i}" aria-label="Remove line">✕</button>`}</div>`).join("") +
         (balanceMode ? "" : `<div class="mny-adds"><button class="mny-add" data-addline>+ Add line</button><button class="mny-add" data-adddisc>+ Add discount</button></div>`) +
+        (taxRate > 0 ? `<div class="mny-line" style="font-size:14px"><span style="flex:1">Subtotal</span><span data-sub>${m(subtotal())}</span></div>
+          <div class="mny-line" style="font-size:14px"><span style="flex:1">${esc(taxLabel)} (${taxRate}%)</span>
+            ${balanceMode ? "" : `<span class="mny-unit"><button type="button" data-tax="1" aria-pressed="${taxOn}">On</button><button type="button" data-tax="0" aria-pressed="${!taxOn}">Off</button></span>`}
+            <span data-taxamt style="min-width:64px;text-align:right">${m(tax())}</span></div>` : "") +
         `<div class="mny-total"><span>Total</span><span data-total>${m(total())}</span></div>`;
     }
     function drawAsk() {
@@ -184,7 +203,7 @@
       if (el.dataset.k) {
         const k = el.dataset.k; lines[Number(el.dataset.i)][k] = k === "amount" || k === "value" ? el.value.replace(/[^0-9.]/g, "") : el.value;
         lines.forEach((l, i) => { if (l.disc) { const c = w.querySelector(`[data-calc="${i}"]`); if (c) c.textContent = calcText(l); } });
-        $("[data-total]").textContent = m(total()); drawAsk();
+        $("[data-total]").textContent = m(total()); if ($("[data-sub]")) { $("[data-sub]").textContent = m(subtotal()); $("[data-taxamt]").textContent = m(tax()); } drawAsk();
       }
       if (el.matches("[data-note]")) { el.dataset.edited = el.value ? "1" : ""; }
       if (el.matches("[data-other]")) { other = el.value.replace(/[^0-9.]/g, ""); $("[data-send]").textContent = `Send invoice for ${m(due())}`; $("[data-send]").disabled = !(st.key && st.webhook) || !(due() > 0); }
@@ -196,17 +215,18 @@
       const un = e.target.closest("[data-unit]"); if (un) { lines[Number(un.dataset.unit)].pct = un.dataset.u === "%"; drawLines(); drawAsk(); return; }
       const rm = e.target.closest("[data-rm]"); if (rm) { lines.splice(Number(rm.dataset.rm), 1); drawLines(); drawAsk(); return; }
       const md = e.target.closest("[data-mode]"); if (md) { mode = md.dataset.mode; drawAsk(); return; }
+      const tx = e.target.closest("[data-tax]"); if (tx) { taxOn = tx.dataset.tax === "1"; drawLines(); drawAsk(); return; }
       if (e.target.closest("[data-send]")) {
         const items = lines.map((l) => l.disc
             ? (Number(l.value) ? { label: (String(l.label).trim() || "Discount") + (l.pct ? ` (${Number(l.value)}% off)` : ""), amount: amountOf(l) } : null)
             : (String(l.label).trim() && l.amount !== "" && Number.isFinite(Number(l.amount)) ? { label: String(l.label).trim(), amount: r2(l.amount) } : null))
           .filter(Boolean);
         if (!items.length) { toast("Add at least one line with a price"); return; }
-        const amt = due(), tot = r2(items.reduce((a, l) => a + l.amount, 0));
+        const sub = r2(items.reduce((a, l) => a + l.amount, 0)), tot = r2(sub + (taxOn ? r2(sub * taxRate / 100) : 0)), amt = due();
         if (!(amt > 0) || amt > tot + 0.001) { toast("The amount must be more than $0 and not more than the total"); return; }
         const b = $("[data-send]"); b.disabled = true; b.textContent = "Sending…";
         try {
-          const res = await A().api.gmail({ action: "send_invoice", inquiry_id: r.id, items, amount_due: amt,
+          const res = await A().api.gmail({ action: "send_invoice", inquiry_id: r.id, items, amount_due: amt, tax: taxOn, tax_rate: taxRate,
             kind: mode === "other" ? "custom" : mode, message: $("[data-msg]").value.trim(), note: $("[data-note]").value.trim() });
           w.remove(); toast(`Invoice HPP-${res.invoice.number} sent`);
           r.price = tot; done(); A().reloadThread && A().reloadThread(r.id);
@@ -248,10 +268,24 @@
           : "Add the Stripe key in Supabase (Edge Functions → Secrets, named STRIPE_SECRET_KEY), then come back and tap Connect."}</div>
       </div>
       <button class="mny-go" data-setup ${st.key ? "" : "disabled"}>${st.webhook ? "Reconnect" : "Connect"}</button>
+      <div class="mny-st" style="margin-top:22px">Sales tax on invoices</div>
+      <div class="mny-box" style="padding:4px 12px">
+        <label class="mny-field">Tax name<input data-taxlabel placeholder="NJ sales tax"></label>
+        <label class="mny-field">Rate (%)<input data-taxrate inputmode="decimal" placeholder="6.625"></label>
+        <button class="tool-btn" data-taxsave style="margin:4px 0 10px">Save tax settings</button>
+      </div>
       ${st.key && st.webhook ? `<div class="mny-st" style="margin-top:22px">Invoices made in Stripe</div>
         <div class="mny-box" style="padding:12px;font-size:13px;color:var(--muted);line-height:1.5">They sync into the matching order (same customer email) automatically.
           <button class="tool-btn" data-syncinv style="margin-top:10px">↻ Sync Stripe invoices now</button></div>
         <div data-unmatched></div>` : ""}`);
+    (async () => { try { const ss = (await A().api.siteList("site_settings"))[0] || {};
+      w.querySelector("[data-taxrate]").value = ss.tax_rate ?? ""; w.querySelector("[data-taxlabel]").value = ss.tax_label || ""; } catch {} })();
+    w.querySelector("[data-taxsave]").onclick = async () => {
+      const rate = Number(String(w.querySelector("[data-taxrate]").value).replace(/[^0-9.]/g, ""));
+      if (!(rate >= 0 && rate <= 20)) { toast("Enter a rate between 0 and 20"); return; }
+      try { await A().api.siteSave("site_settings", { id: 1, tax_rate: rate, tax_label: w.querySelector("[data-taxlabel]").value.trim() || "Sales tax" }); toast("Tax settings saved"); }
+      catch { toast("Couldn't save. Try again."); }
+    };
     const um = w.querySelector("[data-unmatched]");
     async function drawUnmatched() {
       if (!um) return;

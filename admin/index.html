@@ -504,6 +504,10 @@
       async addPayment(row) { const { data, error } = await sb.from("payments").insert(row).select().single(); if (error) throw error; return data; },
       async removePayment(id) { const { error } = await sb.from("payments").delete().eq("id", id); if (error) throw error; },
       async voidInvoice(id) { const { error } = await sb.from("invoices").update({ status: "void" }).eq("id", id); if (error) throw error; },
+      async invoicePdf(path) {
+        const { data, error } = await sb.storage.from("invoices").createSignedUrl(path, 600);
+        if (error) throw error; return data.signedUrl;
+      },
       async unmatchedInvoices() {
         const { data, error } = await sb.from("invoices").select("*").is("inquiry_id", null).eq("source", "stripe").neq("status", "void").order("created_at", { ascending: false });
         if (error) throw error; return data;
@@ -619,7 +623,7 @@
       ],
       site_gallery: ["bartletts", "fries", "god-bless", "brodys", "smiths", "diamante"].map((n, i) =>
         ({ id: "g" + i, sort: (i + 1) * 10, image_url: `/images/${n}-full.jpg`, title: ['15" x 11" Rectangular', '15" x 11" Oval', '9" Round', '11" Round', '14" x 11" Wavy', '15" x 11" Oval'][i], caption: "Sample caption", alt: "", visible: true })),
-      site_settings: [{ id: 1, banner_text: "", lead_time: "2-3 weeks", hero_image_url: "/images/group-plates.jpg", auto_reply_enabled: false, email_from_name: "Home Painted Platters", auto_reply_subject: "We received your inquiry – Home Painted Platters", auto_reply_body: "Hi {first_name},\n\nThank you so much for reaching out about a hand-painted platter! I've received your inquiry and will be in touch soon to talk through the details.\n\nWarmly,\nEleni" }],
+      site_settings: [{ id: 1, tax_rate: 6.625, tax_label: "NJ sales tax", banner_text: "", lead_time: "2-3 weeks", hero_image_url: "/images/group-plates.jpg", auto_reply_enabled: false, email_from_name: "Home Painted Platters", auto_reply_subject: "We received your inquiry – Home Painted Platters", auto_reply_body: "Hi {first_name},\n\nThank you so much for reaching out about a hand-painted platter! I've received your inquiry and will be in touch soon to talk through the details.\n\nWarmly,\nEleni" }],
     };
     api = {
       async session() { return { demo: true }; },
@@ -660,6 +664,7 @@
       async addPayment(row) { const r = { ...row, id: "p" + Date.now(), paid_at: row.paid_at || new Date().toISOString() }; demoMoney.payments.push(r); return r; },
       async removePayment(id) { demoMoney.payments = demoMoney.payments.filter((x) => x.id !== id); },
       async voidInvoice(id) { const i = demoMoney.invoices.find((x) => x.id === id); if (i) i.status = "void"; },
+      async invoicePdf() { return "/images/smiths.jpg"; },
       async unmatchedInvoices() { return [{ id: "su1", source: "stripe", stripe_number: "HPP-0008", customer_name: "Megan K.", customer_email: "megan@example.com", total: 175.89, status: "sent", created_at: new Date().toISOString() }]; },
       async pay(body) { return body.action === "status" ? { key: true, webhook: true, account: "Home Painted Platters" } : { ok: true }; },
       async prices() { return { products: [{ name: "Large Platter", price: 150, options: ['15" x 11" Oval', '15" x 11" Rectangle'] }, { name: '11" Plate', price: 130, options: [] }], addons: [{ name: "Large Platter Stand", price: 20 }, { name: "Small Plate Stand", price: 15 }] }; },
@@ -668,7 +673,8 @@
         if (body.action === "status") return { configured: true, connected: true, email: "order@homepaintedplatters.com", last_sync_at: new Date().toISOString() };
         if (body.action === "send_invoice") {
           const total = body.items.reduce((a, i) => a + Number(i.amount), 0), number = 1000 + demoMoney.invoices.length + 1;
-          demoMoney.invoices.push({ id: "i" + Date.now(), number, inquiry_id: body.inquiry_id, items: body.items, total, amount_due: body.amount_due, kind: body.kind, status: "sent", created_at: new Date().toISOString() });
+          const tx = body.tax ? Math.round(total * body.tax_rate) / 100 : 0;
+          demoMoney.invoices.push({ id: "i" + Date.now(), number, inquiry_id: body.inquiry_id, items: body.items, total: total + tx, tax_rate: body.tax ? body.tax_rate : null, amount_due: body.amount_due, kind: body.kind, status: "sent", pdf_path: "demo.pdf", created_at: new Date().toISOString() });
           const m = { id: "m" + Date.now(), date: new Date().toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: `Invoice HPP-${number}`, text: `Invoice HPP-${number}: $${Number(body.amount_due).toFixed(2)} due`, attachments: [], outgoing: true };
           (demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || []).push(m);
           return { ok: true, message: m, invoice: { number } };
