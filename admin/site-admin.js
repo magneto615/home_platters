@@ -570,7 +570,7 @@ Eleni`;
 
   // ---------- email (Gmail) & auto-reply ----------
   function driveBackupLine(st) {
-    const intro = "Every hour, each order's details, photos, sketches, invoice PDFs and shipping labels are copied to a folder per order in " + esc(st.email || "order@") + "'s Google Drive. Emails stay in Gmail.";
+    const intro = "Every night at 1 AM, each order's details, photos, sketches, invoice PDFs and shipping labels are copied to a folder per order in " + esc(st.email || "order@") + "'s Google Drive. Emails stay in Gmail.";
     const d = st.drive_backup;
     if (!st.connected || !d) return intro;
     if (d.running) return intro + "<br>Backing up now…";

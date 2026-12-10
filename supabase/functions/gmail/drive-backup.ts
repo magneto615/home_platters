@@ -208,3 +208,18 @@ export async function driveBackup(admin: SupabaseClient, token: string, auth: Di
   };
   return { summary, errors, folder_url: `https://drive.google.com/drive/folders/${root}` };
 }
+
+// ---------- nightly schedule & failure alerts ----------
+// pg_cron runs in UTC, so the job fires at 05:00 and 06:00 UTC and only the one that is 1 AM in
+// New York (EST or EDT) goes ahead.
+export function isBackupHour(now = new Date(), tz = "America/New_York", hour = 1) {
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(now));
+  return h === hour;
+}
+
+// After a night's backup finishes: a clean night resets the count; a failed one adds to it.
+// The team is emailed on the 3rd failed night in a row (and every 3rd after that, so it never goes quiet).
+export function nextFailState(prevCount: number, failed: boolean) {
+  const count = failed ? (prevCount || 0) + 1 : 0;
+  return { count, alert: failed && count % 3 === 0 };
+}
