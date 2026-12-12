@@ -41,7 +41,7 @@
     if (!document.body.contains(box)) return;
     box.innerHTML = `${list.length ? `<div class="shp-list">${list.map((s) => `<div class="shp-it">
         <span class="t">${esc([s.carrier, svc(s.service)].filter(Boolean).join(" "))}${s.rate ? " · " + m(s.rate) : ""}
-          <small>${esc(s.tracking || "")} · ${day(s.created_at)} · ${s.status === "delivered" ? "delivered ✓" : s.status === "refunded" ? "label voided" : s.status === "in_transit" ? "in transit" : s.label_url ? "label bought" : "tracking"}</small></span>
+          <small>${esc(s.tracking || "")} · ${day(s.created_at)} · ${({ delivered: "delivered ✓", refunded: "label voided", in_transit: "in transit", out_for_delivery: "out for delivery", available_for_pickup: "ready for pickup", exception: "delivery problem", returned: "returning" })[s.status] || (s.label_url ? "label bought" : "tracking")}</small></span>
         ${s.label_url && s.status !== "refunded" ? `<a href="${esc(s.label_url)}" target="_blank" rel="noopener">Label</a>` : ""}
         ${s.label_url && s.status === "label" ? `<button class="x" data-refund="${esc(s.id)}" style="border:0;background:none;color:var(--muted);font-size:12px">Void</button>` : ""}
       </div>`).join("")}</div>` : ""}
@@ -140,12 +140,15 @@
         by.disabled = true; by.textContent = "Buying label…";
         try {
           const res = await A().api.ship({ action: "buy", inquiry_id: r.id, shipment_id: shipment.shipment_id, rate_id: chosen.id });
+          const st = await shipStatus();
           const s = res.shipment; r.tracking = s.tracking; if (!["shipped", "delivered", "archived"].includes(r.status)) r.status = "shipped";
           $("[data-out]").innerHTML = `<div class="mny-box" style="padding:14px;text-align:center;margin-top:12px">
               <div style="font-size:16px;font-weight:600">Label ready ✓</div>
               <div style="font-size:13px;color:var(--muted);margin:4px 0 12px">${esc(s.carrier)} ${esc(svc(s.service))} · tracking ${esc(s.tracking)}</div>
               ${s.label_url ? `<a class="mny-go" style="display:block;text-decoration:none;margin-top:0" href="${esc(s.label_url)}" target="_blank" rel="noopener">Open label (PDF) to print</a>` : ""}
-              ${r.email ? `<button class="tool-btn" data-mailtrack style="margin-top:10px">✉ Email the tracking link to ${esc((r.name || "the customer").split(" ")[0])}</button>` : ""}
+              ${!r.email ? "" : st.auto_emails
+                ? `<div style="font-size:13px;color:var(--muted);margin-top:10px">${esc((r.name || "The customer").split(" ")[0])} gets an email with tracking automatically once ${esc(s.carrier)} scans the package${st.test ? " (test labels don't email customers)" : ""}.</div>`
+                : `<button class="tool-btn" data-mailtrack style="margin-top:10px">✉ Email the tracking link to ${esc((r.name || "the customer").split(" ")[0])}</button>`}
             </div>`;
           $("[data-rates]").remove(); done && done(); A().rerender && A().rerender();
           // the label is bought: nothing to cancel any more

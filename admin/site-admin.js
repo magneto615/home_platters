@@ -643,6 +643,11 @@ Eleni`;
         </div>
         <p class="site-note">You can use <b>{first_name}</b>, <b>{name}</b> and <b>{platter}</b>; they're filled in for each customer. Customer replies land in that order's Emails.</p>
 
+        <div class="section-title">Shipping emails</div>
+        <div class="section">
+          ${toggle("Email customers when it ships and when it's delivered", st.connected ? "Sent automatically from " + (st.email || "order@") + " for labels bought in the app: once when the carrier picks it up (with tracking), once when it's delivered" : "Connect Gmail first", "ship_emails_enabled", s.ship_emails_enabled !== false, "green")}
+        </div>
+
         <div class="section-title">Review request email</div>
         <div class="section">
           ${field("Google review link", "review_link", s.review_link, { placeholder: "https://g.page/r/…/review", hint: "from your Google Business Profile" })}
@@ -780,7 +785,7 @@ Eleni`;
         const bad = alerts.find((x) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
         if (bad) { toast(`"${bad}" doesn't look like an email address`); btn.disabled = false; return; }
         await save("site_settings", { id: 1, auto_reply_enabled: on, email_from_name: f.email_from_name.value.trim() || "Home Painted Platters",
-          alert_enabled: !!f.querySelector('[name="alert_enabled"]')?.checked, alert_emails: alerts.join(", ") || "order@homepaintedplatters.com",
+          alert_enabled: !!f.querySelector('[name="alert_enabled"]')?.checked, ship_emails_enabled: !!f.querySelector('[name="ship_emails_enabled"]')?.checked, alert_emails: alerts.join(", ") || "order@homepaintedplatters.com",
           auto_reply_subject: f.auto_reply_subject.value.trim(), auto_reply_body: f.auto_reply_body.value.replace(/\s+$/, ""),
           review_link: f.review_link.value.trim() || null, review_subject: f.review_subject.value.trim() || null,
           review_body: (f.review_body.value.replace(/\s+$/, "") === REVIEW_DEFAULT ? "" : f.review_body.value.replace(/\s+$/, "")) || null }, on ? "Saved. Auto-reply is on" : "Saved");

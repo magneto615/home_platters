@@ -37,7 +37,7 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 | `index.html` | Login, order list (tabs New / Active / Delivered / Archived / All, payment labels, new-email highlights), the order screen with its **Order / Emails / Payments / Shipping** tabs, "+ Add order", and push sign-up. Also holds the demo data used when `config.js` is empty. |
 | `site-admin.js` | **Edit Website** tab: products, stands, gallery, banner, FAQ, settings, Team, Email & auto-reply, Card payments, Stats. |
 | `payments-ui.js` | Payments tab: invoices (deposit and final, discounts, NJ sales tax, PDF copies), cash payments, history and balance. |
-| `shipping-ui.js` | Shipping tab: EasyPost rates (USPS / UPS / FedEx), buy / void 4×6 labels, email the tracking link, box presets. |
+| `shipping-ui.js` | Shipping tab: EasyPost rates (USPS / UPS / FedEx), buy / void 4×6 labels, tracking status, box presets. The "Email the tracking link" button only shows when automatic shipping emails are off. |
 | `stage-local.js` | "Place on linen" photo staging, run entirely on the phone. |
 | `sketch-local.js` | "Make a sketch": pick an order photo (or one from the phone), crop to the house, choose Detail (Low / Medium / High) and optional extra instructions; ChatGPT (OpenAI image model, via the `sketch-ai` function) draws a shaded black-and-white pencil sketch of the house (about 5–7¢). The result is saved automatically to the order's photos (`manual/<order id>/sketch-…png`) and can be printed (🖨 Print opens the print dialog / iOS print sheet). In demo mode it makes a rough on-device outline marked "DEMO". Opened from an order with `HPP_SKETCH.open(photos, { start, onResult })`. |
 | `stats-admin.js` | Stats screen. |
@@ -100,7 +100,7 @@ here; the real values live only in the database.
 | `manage-users` | Team page: list, invite, remove logins | Yes |
 | `gmail` | Connects the order@ mailbox: email threads in each order, replies with attachments, the automatic "inquiry received" email, review requests, invoice emails with PDF (`email-template.ts`, `invoice-pdf.ts`), backups and the inquiries Sheet | App: yes. `/oauth`: one-time state. `/sync`: secret header |
 | `pay` | Stripe: Checkout for "Pay by card", the payment webhook, syncing Stripe invoices and attaching them to orders | Checkout and webhook: public (signed). Others: yes |
-| `ship` | EasyPost: rates, labels, voiding, trackers and the delivery webhook | Webhook: public (signed). Others: yes |
+| `ship` | EasyPost: rates, labels, voiding, trackers and the tracking webhook (`tracking.ts`: team pushes and customer shipping emails; `mailer.ts` sends from order@) | Webhook: public (signed). Others: yes |
 | `sketch-ai` | "Make a sketch": sends the cropped house photo to OpenAI's image edit API and returns the line drawing (PNG). Answers `{error:"no_key"}` until `OPENAI_API_KEY` is set | Yes |
 
 **Function secrets** (Dashboard → Edge Functions → Secrets; never stored in this repo):
@@ -140,6 +140,16 @@ rate and label, sync Stripe invoices, attach unmatched invoices to orders.
 
 **Shipping (EasyPost)** — in an order's Shipping tab. Labels are 4×6 PDFs; an unused label can be voided
 for a refund to the EasyPost balance (about 30 days).
+
+**Tracking notifications** — for every label bought (or tracking number followed) in the app:
+- The team's phones get a push each time the package's status changes: picked up, out for delivery,
+  ready for pickup, delivery problem, delivered, returned. Not for every scan. Pushes from the EasyPost
+  test key start with "[Test]".
+- The customer gets two emails from order@: "Your platter is on its way!" (with the tracking link and
+  expected date) when the carrier first scans it, and "Your platter was delivered". Each is sent once.
+  Turn them off in Settings → Email & auto-reply → Shipping emails.
+- Test-key labels never email a customer, except an order whose email is one of the app's own logins,
+  so the whole flow can be tried before going live.
 
 **Notifications** — iPhone (iOS 16.4+) only from the Home Screen app. Edit Website → General →
 Notifications on this phone.

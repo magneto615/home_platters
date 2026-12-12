@@ -47,3 +47,11 @@ where id = 1;
 -- The public website key may read only the website's own settings (never ship_from, alert emails, etc.).
 revoke select, insert, update, references on public.site_settings from anon;
 grant select (id, banner_text, lead_time, hero_image_url, updated_at) on public.site_settings to anon;
+
+-- Tracking notifications (ship/tracking.ts): team push on each status change, customer emails
+-- once when the carrier picks the package up and once when it's delivered.
+-- shipments.status can now also be out_for_delivery | available_for_pickup | exception
+alter table public.shipments add column if not exists shipped_email_at timestamptz;     -- "on its way" email sent
+alter table public.shipments add column if not exists delivered_email_at timestamptz;   -- "delivered" email sent
+-- Settings → Email & auto-reply → Shipping emails (on by default; not readable by the anon role)
+alter table public.site_settings add column if not exists ship_emails_enabled boolean not null default true;

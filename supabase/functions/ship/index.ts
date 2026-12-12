@@ -5,11 +5,19 @@
 //   POST { action: "buy", inquiry_id, shipment_id, rate_id }    buy the label → tracking number on the order
 //   POST { action: "track", inquiry_id, tracking, carrier? }    follow a tracking number from a label bought elsewhere
 //   POST { action: "refund", id }                               void an unused label (refund of the postage)
-//   POST /ship/webhook                                          EasyPost → tracker.updated (Delivered etc.)
+//   POST /ship/webhook                                          EasyPost → tracker.updated (see tracking.ts:
+//                                                               team push on each status change, customer
+//                                                               "shipped" and "delivered" emails)
 //
-// Secret: EASYPOST_API_KEY. Deploy with JWT verification OFF; app actions check the signed-in user themselves.
+// Secret: EASYPOST_API_KEY (customer emails also use the gmail function's GOOGLE_CLIENT_ID / _SECRET).
+// Deploy with JWT verification OFF; app actions check the signed-in user themselves.
+// Deploy files: index.ts, tracking.ts, mailer.ts and ../gmail/email-template.ts.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { handleTrackerEvent } from "./tracking.ts";
+import { makeMailer } from "./mailer.ts";
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -58,6 +66,33 @@ async function notify(title: string, text: string, url: string, tag: string) {
   }).catch(() => {});
 }
 
+const sendMail = makeMailer(admin);
+let team: { emails: string[]; at: number } | null = null;
+const trackerDeps = {
+  findShipments: async (tracking: string) =>
+    (await admin.from("shipments").select("id,inquiry_id,status,carrier,tracking,shipped_email_at,delivered_email_at").eq("tracking", tracking)).data ?? [],
+  updateShipment: async (id: string, patch: Dict) => { await admin.from("shipments").update(patch).eq("id", id); },
+  claimEmail: async (id: string, col: string) =>
+    ((await admin.from("shipments").update({ [col]: new Date().toISOString() }).eq("id", id).is(col, null).select("id")).data ?? []).length > 0,
+  releaseEmail: async (id: string, col: string) => { await admin.from("shipments").update({ [col]: null }).eq("id", id); },
+  getInquiry: async (id: string) => (await admin.from("inquiries").select("id,name,email").eq("id", id).maybeSingle()).data,
+  markDelivered: async (id: string) => { await admin.rpc("advance_status", { p_id: id, p_to: "delivered" }); },
+  emailsEnabled: async () => (await admin.from("site_settings").select("ship_emails_enabled").eq("id", 1).maybeSingle()).data?.ship_emails_enabled !== false,
+  isTeamAddress: async (email: string) => {
+    if (!team || Date.now() - team.at > 10 * 60_000) {
+      const { data } = await admin.auth.admin.listUsers({ perPage: 200 });
+      team = { emails: (data?.users ?? []).map((u) => String(u.email ?? "").toLowerCase()).filter(Boolean), at: Date.now() };
+    }
+    return team.emails.includes(email.trim().toLowerCase());
+  },
+  push: notify,
+  sendEmail: async (to: string, subject: string, text: string, html: string) => {
+    await sendMail(to, subject, text, html);
+    await admin.from("inquiries").update({ last_email_at: new Date().toISOString() }).eq("email", to);
+  },
+  log: console.error,
+};
+
 const addr = (a: Dict) => ({
   name: String(a.name ?? "").slice(0, 80) || undefined, company: a.company || undefined,
   street1: String(a.street1 ?? "").slice(0, 100), street2: a.street2 ? String(a.street2).slice(0, 100) : undefined,
@@ -84,22 +119,9 @@ Deno.serve(async (req) => {
     const sig = (req.headers.get("x-hmac-signature") ?? "").replace(/^hmac-sha256-hex=/, "");
     if (!cfg?.webhook_secret || !sig || sig !== (await hmacHex(cfg.webhook_secret, raw))) return new Response("bad signature", { status: 400 });
     const ev = JSON.parse(raw);
-    const t = ev.result ?? {};
-    if (String(ev.description).startsWith("tracker.") && t.tracking_code) {
-      const status = t.status === "delivered" ? "delivered" : t.status === "return_to_sender" ? "returned" : ["in_transit", "out_for_delivery"].includes(t.status) ? "in_transit" : null;
-      if (status) {
-        const { data: rows } = await admin.from("shipments").select("id,inquiry_id,status").eq("tracking", t.tracking_code);
-        for (const s of rows ?? []) {
-          if (s.status === status || s.status === "refunded") continue;
-          await admin.from("shipments").update({ status, delivered_at: status === "delivered" ? new Date().toISOString() : null }).eq("id", s.id);
-          if (status === "delivered" && s.inquiry_id) {
-            await admin.rpc("advance_status", { p_id: s.inquiry_id, p_to: "delivered" });
-            const { data: q } = await admin.from("inquiries").select("name").eq("id", s.inquiry_id).maybeSingle();
-            await notify("Delivered 📦", `${q?.name || "An order"} was delivered`, `/admin/#/o/${s.inquiry_id}`, `deliv-${s.id}`);
-          }
-        }
-      }
-    }
+    const work = handleTrackerEvent(ev, trackerDeps).catch((e) => console.error("tracker event", e));
+    // answer EasyPost straight away; the pushes and emails finish in the background
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(work); else await work;
     return new Response("ok");
   }
 
@@ -109,7 +131,7 @@ Deno.serve(async (req) => {
   if (!me?.user) return json({ error: "Please sign in again." }, 401);
   const body = await req.json().catch(() => ({}));
 
-  if (body.action === "status") return json({ connected: !!KEY, test: KEY.startsWith("EZTK") });
+  if (body.action === "status") return json({ connected: !!KEY, test: KEY.startsWith("EZTK"), auto_emails: await trackerDeps.emailsEnabled() });
   if (!KEY) return json({ error: "EasyPost isn't connected yet: add EASYPOST_API_KEY in Supabase." }, 400);
 
   try {
