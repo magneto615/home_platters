@@ -8,7 +8,7 @@ const { chromium, devices } = require('playwright');
   const visit = async (hash, wait = 1200) => { location = hash; await p.goto('http://localhost:8766/admin/' + hash); await p.waitForTimeout(wait); };
   const hscroll = async () => p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
   const out = [];
-  for (const h of ['', '#/o/d1', '#/o/d3', '#/o/d4', '#/o/d5', '#/site', '#/site/product/' , '#/site/settings', '#/site/email', '#/site/more', '#/stats', '#/view']) {
+  for (const h of ['', '#/o/d1', '#/o/d3', '#/o/d4', '#/o/d5', '#/site', '#/site/product/' , '#/site/settings', '#/site/email', '#/site/more', '#/stats', '#/profit', '#/profit/costs', '#/view']) {
     await visit(h); out.push(`${h || 'list'}: hscroll=${await hscroll()} title="${await p.textContent('#title').catch(() => '')}"`);
   }
   // every order tab

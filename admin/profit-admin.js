@@ -1,0 +1,349 @@
+// Profit screen (Settings → Profit): what each paid order earned after costs, and what's left after overhead.
+// Costs (blanks, stands, supplies per order, overhead, card fee) are typed in on #/profit/costs
+// and kept in the business_costs table (signed-in users only).
+// An order counts once it's paid in full, in the month its last payment came in.
+(() => {
+  "use strict";
+  const A = window.HPP_ADMIN;
+  if (!A) return;
+  const { api, esc, toast, $ } = A;
+  const DEFAULTS = { products: {}, addons: {}, supplies: [], overhead: [], card_pct: 2.9, card_fixed: 0.3 };
+  const PERIODS = [["month", "This month"], ["last", "Last month"], ["year", "This year"], ["all", "All time"]];
+  let period = "month";
+  try { period = localStorage.getItem("hpp-profit-period") || "month"; } catch {}
+  let data = null;   // { orders, payments, invoices, shipments, costs, products, addons }
+
+  const css = document.createElement("style");
+  css.textContent = `
+    .pf-wrap { padding-top: 6px; }
+    .pf-range { display: grid; grid-template-columns: repeat(4, auto); max-width: 420px; background: var(--beige); border-radius: 10px; padding: 3px; margin: 6px 0 4px; }
+    .pf-range button { border: 0; background: none; padding: 7px 4px; white-space: nowrap; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+    .pf-range button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    .pf-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+    .pf-tile { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; min-width: 0; }
+    .pf-tile .n { font-family: "Cormorant Garamond", Georgia, serif; font-size: 28px; font-weight: 600; line-height: 1.1; color: var(--ink); white-space: nowrap; }
+    .pf-tile .n.neg { color: #B42318; }
+    .pf-tile .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+    .pf-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 10px 0 16px; }
+    .pf-card h3 { font-family: Montserrat, sans-serif; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+    .pf-line { display: flex; gap: 10px; padding: 7px 0; font-size: 14px; border-bottom: 1px solid var(--line); }
+    .pf-line:last-child { border-bottom: 0; }
+    .pf-line .k { flex: 1; min-width: 0; }
+    .pf-line .k small { display: block; color: var(--muted); font-size: 12px; }
+    .pf-line .v { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+    .pf-line.minus .v { color: var(--ink2); }
+    .pf-line.total { font-weight: 700; border-top: 2px solid var(--ink); border-bottom: 0; margin-top: 2px; }
+    .pf-line.total .v.neg, .pf-neg { color: #B42318; }
+    .pf-line.dim { color: var(--muted); font-size: 13px; }
+    .pf-note { font-size: 12px; color: var(--muted); margin: 6px 2px 0; line-height: 1.5; }
+    .pf-warn { background: #FFF6E5; border: 1px solid #F1D9A8; color: #7A5200; border-radius: 12px; padding: 10px 12px; font-size: 13px; margin: 10px 0; line-height: 1.45; }
+    .pf-warn a, .pf-note a { color: inherit; font-weight: 600; }
+    .pf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .pf-table th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+    .pf-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; vertical-align: top; }
+    .pf-table tr:last-child td { border-bottom: 0; }
+    .pf-table td:not(:first-child), .pf-table th:not(:first-child) { text-align: right; white-space: nowrap; }
+    .pf-table td small { display: block; white-space: normal; color: var(--muted); font-size: 11px; }
+    .pf-table tr[data-order] { cursor: pointer; }
+    .pf-empty { color: var(--muted); font-size: 14px; padding: 6px 0; }
+    .pf-cost-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .pf-cost-row:last-child { border-bottom: 0; }
+    .pf-cost-row .nm { flex: 1; min-width: 0; font-size: 15px; }
+    .pf-cost-row .nm small { display: block; color: var(--muted); font-size: 12px; }
+    .pf-cost-row input, .pf-cost-row select { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 16px; background: #fff; min-width: 0; }
+    .pf-cost-row input.amt { width: 92px; text-align: right; flex: none; }
+    .pf-cost-row input.lbl { flex: 1; }
+    .pf-cost-row select { flex: none; }
+    .pf-cost-row input.dt { width: 150px; flex: none; }
+    .pf-cost-row .rm { border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 6px; flex: none; }
+    .pf-ovh { flex-wrap: wrap; }
+    .pf-ovh .lbl { flex-basis: 100% !important; }
+    .pf-add { display: block; width: 100%; border: 0; background: none; padding: 12px 0; text-align: left; color: var(--gold); font-weight: 600; cursor: pointer; font-size: 14px; }
+  `;
+  document.head.appendChild(css);
+
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const num = (v) => { const n = Number(String(v ?? "").replace(/[$,\s]/g, "")); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const m = (n) => { const v = r2(n); return (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  const m0 = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US"); };
+  const costsOf = (c) => ({ ...DEFAULTS, ...(c || {}), products: { ...(c && c.products) }, addons: { ...(c && c.addons) },
+    supplies: [...((c && c.supplies) || [])], overhead: [...((c && c.overhead) || [])] });
+  const monthStart = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
+  const addMonths = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1);
+  const shortDay = (d) => new Date(d).toLocaleDateString([], { month: "short", day: "numeric" });
+
+  // ---------- the numbers ----------
+  function orderBreakdown(c) {
+    const pays = {}, invs = {}, ships = {};
+    for (const p of data.payments) (pays[p.inquiry_id] = pays[p.inquiry_id] || []).push(p);
+    for (const i of data.invoices) (invs[i.inquiry_id] = invs[i.inquiry_id] || []).push(i);
+    for (const s of data.shipments) if (s.inquiry_id) (ships[s.inquiry_id] = ships[s.inquiry_id] || []).push(s);
+    const supplies = c.supplies.reduce((a, x) => a + num(x.amount), 0);
+    const done = [], open = [];
+    for (const o of data.orders) {
+      const ps = pays[o.id]; if (!ps || !ps.length) continue;
+      const paid = r2(ps.reduce((a, p) => a + Number(p.amount), 0));
+      const iv = (invs[o.id] || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+      const latest = iv[iv.length - 1];
+      const openInv = iv.some((i) => i.status === "sent");
+      const full = !openInv && (!latest || paid >= Number(latest.total) - 0.01);
+      const last = ps.reduce((a, p) => (String(p.paid_at) > a ? String(p.paid_at) : a), "");
+      if (!full) { open.push({ o, paid, last }); continue; }
+      const tax = latest && Number(latest.total) > 0 ? r2(paid * (Number(latest.tax_amount) || 0) / Number(latest.total)) : 0;
+      const card = r2(ps.filter((p) => p.method === "stripe").reduce((a, p) => a + Number(p.amount) * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0), 0));
+      const ship = r2((ships[o.id] || []).filter((s) => s.status !== "refunded" && Number(s.rate) > 0).reduce((a, s) => a + Number(s.rate), 0));
+      const hasBlank = o.platter && c.products[o.platter] != null && c.products[o.platter] !== "";
+      const blank = num(c.products[o.platter]);
+      const standName = o.stand && o.stand !== "none" ? o.stand : null;
+      const stand = standName ? num(c.addons[standName]) : 0;
+      const missing = (!o.platter || !hasBlank) || (standName && (c.addons[standName] == null || c.addons[standName] === ""));
+      const sales = r2(paid - tax);
+      const costs = r2(blank + stand + supplies + ship + card);
+      done.push({ o, paid, tax, sales, blank, stand, supplies, ship, card, costs, profit: r2(sales - costs), last: new Date(last), missing });
+    }
+    return { done, open };
+  }
+
+  function periodRange(firstMonth) {
+    const now = new Date(), thisM = monthStart(now);
+    if (period === "last") return { from: addMonths(thisM, -1), to: thisM };
+    if (period === "year") return { from: new Date(now.getFullYear(), 0, 1), to: addMonths(thisM, 1) };
+    if (period === "all") return { from: firstMonth || thisM, to: addMonths(thisM, 1) };
+    return { from: thisM, to: addMonths(thisM, 1) };
+  }
+
+  // Monthly and yearly costs count for every month in the period (from the first paid order on);
+  // one-time costs count in the period their date falls in.
+  function overheadFor(c, from, to, firstMonth) {
+    let months = 0;
+    const start = firstMonth && firstMonth > from ? firstMonth : from;
+    for (let d = monthStart(start); d < to; d = addMonths(d, 1)) months++;
+    const items = c.overhead.map((x) => {
+      const a = num(x.amount);
+      if (x.every === "once") { const d = x.date ? new Date(x.date + "T12:00:00") : null; return { label: x.label, amount: d && d >= from && d < to ? a : 0 }; }
+      return { label: x.label, amount: r2(x.every === "year" ? a / 12 * months : a * months) };
+    }).filter((x) => x.amount > 0);
+    return { items, total: r2(items.reduce((a, x) => a + x.amount, 0)), months };
+  }
+
+  // ---------- main screen ----------
+  async function load(force) {
+    if (data && !force) return data;
+    const [d, pr] = await Promise.all([api.profitData(), api.prices ? api.prices() : { products: [], addons: [] }]);
+    data = { ...d, costs: costsOf(d.costs), products: pr.products || [], addons: pr.addons || [] };
+    return data;
+  }
+
+  function productNames() {
+    // the products on the website, plus any platter name used on an order
+    const names = new Set(data.products.flatMap((p) => (p.options && p.options.length ? p.options : [p.name])));
+    data.orders.forEach((o) => { if (o.platter) names.add(o.platter); });
+    return [...names];
+  }
+  function standNames() {
+    const names = new Set(data.addons.map((a) => a.name));
+    data.orders.forEach((o) => { if (o.stand && o.stand !== "none") names.add(o.stand); });
+    return [...names];
+  }
+  function priceOf(name) {
+    const p = data.products.find((x) => x.name === name || (x.options || []).includes(name));
+    return p ? Number(p.price) : null;
+  }
+
+  async function render() {
+    const view = $("view");
+    if (!data) view.innerHTML = `<div class="empty"><div>Loading…</div></div>`;
+    try { await load(); } catch (e) { view.innerHTML = `<div class="empty"><h2>Couldn't load</h2><div>${esc(e.message || "Check your connection, then tap refresh.")}</div></div>`; return; }
+    if (location.hash === "#/profit/costs") { renderCosts(); return; }
+    if (location.hash !== "#/profit") return;
+    const c = data.costs;
+    const { done, open } = orderBreakdown(c);
+    const firstMonth = done.length ? monthStart(new Date(Math.min(...done.map((x) => x.last)))) : null;
+    const { from, to } = periodRange(firstMonth);
+    const inP = done.filter((x) => x.last >= from && x.last < to).sort((a, b) => b.last - a.last);
+    const sum = (k) => r2(inP.reduce((a, x) => a + x[k], 0));
+    const sales = sum("sales"), blanks = r2(sum("blank") + sum("stand")), supplies = sum("supplies"), ship = sum("ship"), card = sum("card"), tax = sum("tax");
+    const ovh = overheadFor(c, from, to, firstMonth);
+    const profit = r2(sales - blanks - supplies - ship - card - ovh.total);
+    const noCosts = !Object.values(c.products).some((v) => v !== "" && v != null) && !c.supplies.length && !c.overhead.length;
+    const missing = inP.filter((x) => x.missing).length;
+    const openPaid = r2(open.reduce((a, x) => a + x.paid, 0));
+    const pct = sales ? Math.round(profit / sales * 100) : 0;
+    const line = (k, v, cls = "", sub = "") => `<div class="pf-line ${cls}"><span class="k">${k}${sub ? `<small>${sub}</small>` : ""}</span><span class="v">${v}</span></div>`;
+
+    view.innerHTML = `
+      <div class="pf-wrap">
+        <div class="pf-range" role="group" aria-label="Time period">
+          ${PERIODS.map(([k, l]) => `<button type="button" data-period="${k}" aria-pressed="${k === period}">${l}</button>`).join("")}
+        </div>
+        ${noCosts ? `<div class="pf-warn">No costs entered yet, so profit is the same as sales. <a href="#/profit/costs">Enter your costs</a> to see the real numbers.</div>`
+          : missing ? `<div class="pf-warn">${missing} order${missing === 1 ? " has a platter or stand" : "s have a platter or stand"} with no cost set, so ${missing === 1 ? "its" : "their"} profit is too high. <a href="#/profit/costs">Add the missing costs</a>.</div>` : ""}
+
+        <div class="pf-tiles">
+          <div class="pf-tile"><div class="n">${m0(sales)}</div><div class="l">Sales</div></div>
+          <div class="pf-tile"><div class="n">${m0(sales - profit)}</div><div class="l">Costs</div></div>
+          <div class="pf-tile"><div class="n ${profit < 0 ? "neg" : ""}">${m0(profit)}</div><div class="l">Profit${sales ? " · " + pct + "%" : ""}</div></div>
+        </div>
+
+        <div class="pf-card">
+          <h3>Breakdown</h3>
+          ${line("Sales", m(sales), "", `${inP.length} paid order${inP.length === 1 ? "" : "s"}, shipping charged included, sales tax left out`)}
+          ${line("Blanks &amp; stands", "−" + m(blanks), "minus")}
+          ${line("Supplies", "−" + m(supplies), "minus", c.supplies.length ? `${m(c.supplies.reduce((a, x) => a + num(x.amount), 0))} per order` : "")}
+          ${line("Shipping labels", "−" + m(ship), "minus")}
+          ${line("Card fees", "−" + m(card), "minus", `${Number(c.card_pct) || 0}% + ${m(Number(c.card_fixed) || 0)} per card payment`)}
+          ${line("Overhead", "−" + m(ovh.total), "minus", ovh.items.map((x) => `${esc(x.label || "Other")} ${m(x.amount)}`).join(" · "))}
+          <div class="pf-line total"><span class="k">Profit</span><span class="v ${profit < 0 ? "neg" : ""}">${m(profit)}</span></div>
+          ${tax ? line("Sales tax collected (not counted)", m(tax), "dim") : ""}
+          ${openPaid ? line(`Deposits on ${open.length} unfinished order${open.length === 1 ? "" : "s"} (counted once paid in full)`, m(openPaid), "dim") : ""}
+        </div>
+
+        <div class="pf-card">
+          <h3>Orders</h3>
+          ${inP.length ? `<table class="pf-table"><thead><tr><th>Order</th><th>Sales</th><th>Costs</th><th>Profit</th></tr></thead><tbody>
+            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc(x.o.platter || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) : "", x.supplies ? "supplies " + m(x.supplies) : "", x.ship ? "label " + m(x.ship) : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
+              <td>${m(x.sales)}</td><td>${m(x.costs)}</td>
+              <td class="${x.profit < 0 ? "pf-neg" : ""}">${m(x.profit)}</td></tr>`).join("")}
+            </tbody></table>` : `<div class="pf-empty">No orders paid in full in this period.</div>`}
+          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Overhead isn't split across orders; it comes off the total.</p>
+        </div>
+
+        <div class="pf-card">
+          <h3>Per piece, at today's prices</h3>
+          ${perPiece(c)}
+          <p class="pf-note">Website price minus the blank, supplies and the card fee. Shipping and overhead aren't included.</p>
+        </div>
+
+        <button type="button" class="btn" data-goto-costs>Edit costs</button>
+        <p class="pf-note" style="text-align:center;margin-top:10px">${noCosts ? "" : "Costs are only seen in this app, never on the website."}</p>
+      </div>`;
+    window.scrollTo(0, 0);
+  }
+
+  function perPiece(c) {
+    const supplies = c.supplies.reduce((a, x) => a + num(x.amount), 0);
+    const fee = (p) => p * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0);
+    const rows = [];
+    for (const p of data.products) for (const name of (p.options && p.options.length ? p.options : [p.name])) {
+      const price = Number(p.price); if (!(price > 0)) continue;
+      const set = c.products[name] != null && c.products[name] !== "";
+      const profit = r2(price - num(c.products[name]) - supplies - fee(price));
+      rows.push(`<tr><td>${esc(name)}<small>${set ? "blank " + m(num(c.products[name])) : '<span class="pf-neg">no blank cost</span>'}</small></td><td>${m(price)}</td><td class="${profit < 0 ? "pf-neg" : ""}">${m(profit)}<small>${Math.round(profit / price * 100)}%</small></td></tr>`);
+    }
+    for (const a of data.addons) {
+      const price = Number(a.price); if (!(price > 0)) continue;
+      const set = c.addons[a.name] != null && c.addons[a.name] !== "";
+      const profit = r2(price - num(c.addons[a.name]));
+      rows.push(`<tr><td>${esc(a.name)}<small>${set ? "costs " + m(num(c.addons[a.name])) : '<span class="pf-neg">no cost</span>'}</small></td><td>${m(price)}</td><td class="${profit < 0 ? "pf-neg" : ""}">${m(profit)}<small>${Math.round(profit / price * 100)}%</small></td></tr>`);
+    }
+    return rows.length ? `<table class="pf-table"><thead><tr><th>Item</th><th>Price</th><th>Profit</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : `<div class="pf-empty">No products yet.</div>`;
+  }
+
+  // ---------- costs editor ----------
+  let draft = null;
+  function renderCosts() {
+    if (!draft) draft = costsOf(data.costs);
+    const c = draft;
+    const val = (v) => (v == null || v === "" ? "" : esc(v));
+    const prodRow = (name, kind) => {
+      const price = kind === "products" ? priceOf(name) : (data.addons.find((a) => a.name === name) || {}).price;
+      return `<div class="pf-cost-row"><span class="nm">${esc(name)}${price != null ? `<small>Sells for ${m(price)}</small>` : ""}</span>
+        <input class="amt" inputmode="decimal" placeholder="$0" data-cost="${kind}" data-name="${esc(name)}" value="${val(c[kind][name])}" aria-label="Cost of ${esc(name)}"></div>`;
+    };
+    $("view").innerHTML = `
+      <form class="detail" id="pf-costs" autocomplete="off">
+        <h2>Costs</h2>
+        <p class="site-note">What you pay, not what you charge. Only people signed in to this app can see these.</p>
+
+        <div class="section-title">Blanks (what each platter costs you)</div>
+        <div class="section">${productNames().map((n) => prodRow(n, "products")).join("") || `<div class="pf-empty">No products yet.</div>`}</div>
+
+        <div class="section-title">Stands</div>
+        <div class="section">${standNames().map((n) => prodRow(n, "addons")).join("") || `<div class="pf-empty">No stands yet.</div>`}</div>
+
+        <div class="section-title">Supplies for every order</div>
+        <div class="section" data-list="supplies">
+          ${c.supplies.map((x, i) => `<div class="pf-cost-row"><input class="lbl" data-sup="${i}" data-k="label" value="${val(x.label)}" placeholder="e.g. Paint &amp; varnish" aria-label="What">
+            <input class="amt" inputmode="decimal" data-sup="${i}" data-k="amount" value="${val(x.amount)}" placeholder="$0" aria-label="Cost per order">
+            <button type="button" class="rm" data-rm-sup="${i}" aria-label="Remove">✕</button></div>`).join("")}
+          <button type="button" class="pf-add" data-add-sup>+ Add a supply</button>
+        </div>
+        <p class="site-note">Paint, varnish, box, bubble wrap, tissue, thank-you card. A rough cost per piece is fine.</p>
+
+        <div class="section-title">Overhead</div>
+        <div class="section">
+          ${c.overhead.map((x, i) => `<div class="pf-cost-row pf-ovh"><input class="lbl" data-ovh="${i}" data-k="label" value="${val(x.label)}" placeholder="e.g. Website domain" aria-label="What">
+            <input class="amt" inputmode="decimal" data-ovh="${i}" data-k="amount" value="${val(x.amount)}" placeholder="$0" aria-label="Amount">
+            <select data-ovh="${i}" data-k="every" aria-label="How often">
+              ${[["month", "a month"], ["year", "a year"], ["once", "one time"]].map(([k, l]) => `<option value="${k}" ${(x.every || "month") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+            ${x.every === "once" ? `<input class="dt" type="date" data-ovh="${i}" data-k="date" value="${val(x.date)}" aria-label="Date">` : ""}
+            <button type="button" class="rm" data-rm-ovh="${i}" aria-label="Remove">✕</button></div>`).join("")}
+          <button type="button" class="pf-add" data-add-ovh>+ Add overhead</button>
+        </div>
+        <p class="site-note">Things like the domain, Google Workspace, ads, or a big paint order. Monthly and yearly costs count for every month since the first paid order.</p>
+
+        <div class="section-title">Card fees (Stripe)</div>
+        <div class="section">
+          <div class="pf-cost-row"><span class="nm">Percent of each card payment</span><input class="amt" inputmode="decimal" data-fee="card_pct" value="${val(c.card_pct)}" placeholder="2.9" aria-label="Percent"></div>
+          <div class="pf-cost-row"><span class="nm">Plus, per payment</span><input class="amt" inputmode="decimal" data-fee="card_fixed" value="${val(c.card_fixed)}" placeholder="$0.30" aria-label="Fixed fee"></div>
+        </div>
+        <p class="site-note">Shipping labels and sales tax come from the orders automatically.</p>
+
+        <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+      </form>`;
+  }
+
+  function readDraft(el) {
+    const k = el.dataset.k, v = el.value;
+    if (el.dataset.cost) draft[el.dataset.cost][el.dataset.name] = v.replace(/[^0-9.]/g, "");
+    else if (el.dataset.sup != null) draft.supplies[Number(el.dataset.sup)][k] = k === "amount" ? v.replace(/[^0-9.]/g, "") : v;
+    else if (el.dataset.ovh != null) draft.overhead[Number(el.dataset.ovh)][k] = k === "amount" ? v.replace(/[^0-9.]/g, "") : v;
+    else if (el.dataset.fee) draft[el.dataset.fee] = v.replace(/[^0-9.]/g, "");
+  }
+
+  async function saveCosts(form) {
+    const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, r2(v)]));
+    const costs = {
+      products: clean(draft.products), addons: clean(draft.addons),
+      supplies: draft.supplies.filter((x) => String(x.label || "").trim() || num(x.amount)).map((x) => ({ label: String(x.label || "").trim() || "Supplies", amount: r2(num(x.amount)) })),
+      overhead: draft.overhead.filter((x) => String(x.label || "").trim() || num(x.amount)).map((x) => ({ label: String(x.label || "").trim() || "Other", amount: r2(num(x.amount)), every: x.every || "month", ...(x.every === "once" ? { date: x.date || new Date().toISOString().slice(0, 10) } : {}) })),
+      card_pct: draft.card_pct === "" ? 0 : Number(draft.card_pct) || 0,
+      card_fixed: draft.card_fixed === "" ? 0 : r2(draft.card_fixed),
+    };
+    if (costs.card_pct > 20) { toast("The card fee percent looks too high"); return; }
+    const btn = form.querySelector('button[type="submit"]'); btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      await api.saveCosts(costs);
+      data.costs = costsOf(costs); draft = null;
+      toast("Costs saved"); location.hash = "#/profit";
+    } catch (e) { console.error(e); toast("Couldn't save. Check your connection and try again."); btn.disabled = false; btn.textContent = "Save"; }
+  }
+
+  // ---------- events ----------
+  const here = () => location.hash.startsWith("#/profit");
+  const view = $("view");
+  view.addEventListener("click", (e) => {
+    if (!here()) return;
+    const t = e.target;
+    const p = t.closest("[data-period]");
+    if (p) { period = p.dataset.period; try { localStorage.setItem("hpp-profit-period", period); } catch {} render(); return; }
+    if (t.closest("[data-goto-costs]")) { location.hash = "#/profit/costs"; return; }
+    const o = t.closest("tr[data-order]"); if (o) { location.hash = "#/o/" + encodeURIComponent(o.dataset.order); return; }
+    if (t.closest("[data-add-sup]")) { draft.supplies.push({ label: "", amount: "" }); renderCosts(); view.querySelector(`[data-sup="${draft.supplies.length - 1}"]`)?.focus(); return; }
+    if (t.closest("[data-add-ovh]")) { draft.overhead.push({ label: "", amount: "", every: "month" }); renderCosts(); view.querySelector(`[data-ovh="${draft.overhead.length - 1}"]`)?.focus(); return; }
+    const rs = t.closest("[data-rm-sup]"); if (rs) { draft.supplies.splice(Number(rs.dataset.rmSup), 1); renderCosts(); return; }
+    const ro = t.closest("[data-rm-ovh]"); if (ro) { draft.overhead.splice(Number(ro.dataset.rmOvh), 1); renderCosts(); }
+  });
+  view.addEventListener("input", (e) => { if (location.hash === "#/profit/costs" && draft) readDraft(e.target); });
+  view.addEventListener("change", (e) => {
+    if (location.hash !== "#/profit/costs" || !draft) return;
+    readDraft(e.target);
+    if (e.target.dataset.k === "every") renderCosts();   // show or hide the date
+  });
+  view.addEventListener("submit", (e) => { if (e.target.id === "pf-costs") { e.preventDefault(); saveCosts(e.target); } });
+  $("refresh").addEventListener("click", () => { if (here()) { data = null; draft = null; render(); } });
+
+  // Opening the screen from Settings reloads the numbers; leaving the costs form drops unsaved edits
+  window.HPP_PROFIT_VIEW = { render: (h) => { if (h === "#/profit") { data = null; draft = null; } render(); } };
+  if (here()) A.rerender();
+})();

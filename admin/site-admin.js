@@ -334,6 +334,10 @@ Eleni`;
           <div class="srow-name">Stats</div>
           <div class="srow-sub">Visitors, where they came from, and tracked links</div>
         </div></div>
+        <div class="srow"><div class="srow-main" data-goto="#/profit">
+          <div class="srow-name">Profit</div>
+          <div class="srow-sub">What each order earns after blanks, supplies, shipping, fees and overhead</div>
+        </div></div>
         <div class="srow"><div class="srow-main" data-goto="#/site/email">
           <div class="srow-name">Email &amp; auto-reply</div>
           <div class="srow-sub">${s.auto_reply_enabled ? "Auto-reply on" : "Auto-reply off"} · Gmail connection for order emails</div>

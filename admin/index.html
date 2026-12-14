@@ -663,6 +663,22 @@
         const [p, a] = await Promise.all([sb.from("site_products").select("name,price,options"), sb.from("site_addons").select("name,price")]);
         return { products: p.data || [], addons: a.data || [] };
       },
+      // ----- profit (Settings → Profit) -----
+      async profitData() {
+        const all = async (q) => { const { data, error } = await q; if (error) throw error; return data; };
+        const [orders, payments, invoices, shipments, c] = await Promise.all([
+          all(sb.from("inquiries").select("id,name,platter,stand,status").limit(5000)),
+          all(sb.from("payments").select("inquiry_id,amount,method,paid_at").limit(10000)),
+          all(sb.from("invoices").select("inquiry_id,total,tax_amount,status,created_at").not("inquiry_id", "is", null).neq("status", "void").limit(10000)),
+          all(sb.from("shipments").select("inquiry_id,rate,status").limit(10000)),
+          sb.from("business_costs").select("costs").eq("id", 1).maybeSingle(),
+        ]);
+        return { orders, payments, invoices, shipments, costs: (c.data && c.data.costs) || null };
+      },
+      async saveCosts(costs) {
+        const { error } = await sb.from("business_costs").upsert({ id: 1, costs, updated_at: new Date().toISOString() });
+        if (error) throw error;
+      },
       async manageUsers(body) {
         const { data, error } = await sb.functions.invoke("manage-users", { body });
         if (error) {
@@ -756,6 +772,9 @@
     const demoMail = {};
     const demoFiles = {}; // demo uploads: storage path -> object URL
     const demoMoney = { invoices: [], payments: [] };
+    let demoCosts = { products: { '9" Plate': 18, '11" Plate': 22, '15" x 11" Oval': 30, '15" x 11" Rectangle': 30 }, addons: { "Small Plate Stand": 5, "Large Platter Stand": 7 },
+      supplies: [{ label: "Paint & varnish", amount: 6 }, { label: "Box & packing", amount: 5 }],
+      overhead: [{ label: "Website domain", amount: 20, every: "year" }, { label: "Google Workspace", amount: 7, every: "month" }], card_pct: 2.9, card_fixed: 0.3 };
     const demoSite = {
       site_products: [
         { id: "p1", sort: 10, name: '9" Plate', price: 105, price_suffix: "", tagline: null, description: "Charming compact size for smaller spaces", options: [], shipping_size: "8", sold_out: false, visible: true },
@@ -813,6 +832,21 @@
       async removePayment(id) { demoMoney.payments = demoMoney.payments.filter((x) => x.id !== id); },
       async voidInvoice(id) { const i = demoMoney.invoices.find((x) => x.id === id); if (i) i.status = "void"; },
       async invoicePdf() { return "/images/smiths.jpg"; },
+      async profitData() {
+        // demo: Linda (cash) and Tom (card, with tax and a label) are paid in full; Dan has paid a deposit
+        const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
+        return {
+          orders: rows.map(({ id, name, platter, stand, status }) => ({ id, name, platter, stand, status })),
+          payments: [{ inquiry_id: "d3", amount: 75, method: "stripe", paid_at: day(3) }, { inquiry_id: "d4", amount: 120, method: "cash", paid_at: day(8) },
+            { inquiry_id: "d5", amount: 90.63, method: "stripe", paid_at: day(30) }, { inquiry_id: "d5", amount: 90.63, method: "stripe", paid_at: day(2) },
+            ...demoMoney.payments.map((p) => ({ inquiry_id: p.inquiry_id, amount: p.amount, method: p.method, paid_at: p.paid_at }))],
+          invoices: [{ inquiry_id: "d3", total: 150, tax_amount: 0, status: "sent", created_at: day(3) }, { inquiry_id: "d5", total: 181.26, tax_amount: 11.26, status: "paid", created_at: day(3) },
+            ...demoMoney.invoices.filter((i) => i.status !== "void")],
+          shipments: [{ inquiry_id: "d5", rate: 14.85, status: "delivered" }, ...(window.__demoShip || [])],
+          costs: demoCosts,
+        };
+      },
+      async saveCosts(costs) { demoCosts = costs; },
       async shipments(id) { return (window.__demoShip || []).filter((x) => x.inquiry_id === id); },
       async ship(body) {
         await new Promise((r) => setTimeout(r, 300));
@@ -955,12 +989,12 @@
   }
 
   // Settings tab: these pages open from it, and Back returns to it
-  const SETTINGS_PAGES = ["#/site/more", "#/site/team", "#/site/password", "#/site/email", "#/stats"];
+  const SETTINGS_PAGES = ["#/site/more", "#/site/team", "#/site/password", "#/site/email", "#/stats", "#/profit"];
   function render() {
     const h = location.hash;
     const inSite = h.startsWith("#/site");
     const inView = h === "#/view";
-    const inStats = h === "#/stats";
+    const inStats = h === "#/stats" || h === "#/profit" || h === "#/profit/costs";
     const mark = (el, on) => { if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); };
     const inSettings = inStats || SETTINGS_PAGES.includes(h);
     mark($("nav-orders"), !inSite && !inView && !inStats); mark($("nav-site"), inSite && !inSettings); mark($("nav-view"), inView); mark($("nav-settings"), inSettings);
@@ -968,8 +1002,8 @@
     if (inStats) {
       document.body.classList.remove("previewing");
       $("back").classList.remove("hidden"); $("list-controls").classList.add("hidden"); $("add").classList.add("hidden");
-      $("title").textContent = "Stats";
-      if (window.HPP_STATS_VIEW) window.HPP_STATS_VIEW.render();
+      if (h === "#/stats") { $("title").textContent = "Stats"; if (window.HPP_STATS_VIEW) window.HPP_STATS_VIEW.render(); }
+      else { $("title").textContent = h === "#/profit" ? "Profit" : "Costs"; if (window.HPP_PROFIT_VIEW) window.HPP_PROFIT_VIEW.render(h); }
       return;
     }
     document.body.classList.toggle("previewing", inView);
@@ -1824,7 +1858,7 @@
     window.addEventListener("hashchange", () => setTimeout(settle, 50));
   })();
 
-  $("back").addEventListener("click", () => { const h = location.hash; location.hash = SETTINGS_PAGES.includes(h) ? "#/site/more" : h.startsWith("#/site/") ? "#/site" : ""; });
+  $("back").addEventListener("click", () => { const h = location.hash; location.hash = h === "#/profit/costs" ? "#/profit" : SETTINGS_PAGES.includes(h) ? "#/site/more" : h.startsWith("#/site/") ? "#/site" : ""; });
   document.querySelector(".tabbar").addEventListener("click", (e) => {
     const b = e.target.closest("[data-go]"); if (!b) return;
     if ((b.dataset.go === "#/site" || b.dataset.go === "#/site/more") && window.HPP_SITE) {
@@ -1979,5 +2013,6 @@
 <script src="/admin/shipping-ui.js"></script>
 <script src="/admin/push.js"></script>
 <script src="/admin/stats-admin.js"></script>
+<script src="/admin/profit-admin.js"></script>
 </body>
 </html>
