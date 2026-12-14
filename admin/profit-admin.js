@@ -89,17 +89,37 @@
       const full = !openInv && (!latest || paid >= Number(latest.total) - 0.01);
       const last = ps.reduce((a, p) => (String(p.paid_at) > a ? String(p.paid_at) : a), "");
       if (!full) { open.push({ o, paid, last }); continue; }
-      const tax = latest && Number(latest.total) > 0 ? r2(paid * (Number(latest.tax_amount) || 0) / Number(latest.total)) : 0;
+      // Each payment is split by the invoice it paid (cash with no invoice: the order's latest invoice made in the app):
+      // the sales tax part and the shipping part come out of sales. Shipping is passed on to the customer,
+      // so it's set against the label cost instead.
+      const byId = Object.fromEntries(iv.map((i) => [i.id, i]));
+      const appInv = iv.filter((i) => i.source !== "stripe").pop() || latest;
+      let tax = 0, shipIn = 0;
+      for (const p of ps) {
+        const inv = (p.invoice_id && byId[p.invoice_id]) || appInv;
+        const t = inv ? Number(inv.total) : 0; if (!(t > 0)) continue;
+        const lines = Array.isArray(inv.items) ? inv.items : [];
+        const shipLine = lines.filter((l) => /shipping/i.test(l.label || "") && Number(l.amount) > 0).reduce((a, l) => a + Number(l.amount), 0);
+        // invoices synced from Stripe before Dec 14, 2026 have no tax amount: whatever the total is above its lines is tax
+        const invTax = inv.tax_amount != null ? Number(inv.tax_amount) : Math.max(0, t - lines.reduce((a, l) => a + (Number(l.amount) || 0), 0));
+        const share = Math.min(1, Number(p.amount) / t);
+        tax += invTax * share; shipIn += shipLine * share;
+      }
+      tax = r2(tax); shipIn = r2(shipIn);
       const card = r2(ps.filter((p) => p.method === "stripe").reduce((a, p) => a + Number(p.amount) * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0), 0));
       const ship = r2((ships[o.id] || []).filter((s) => s.status !== "refunded" && Number(s.rate) > 0).reduce((a, s) => a + Number(s.rate), 0));
       const hasBlank = o.platter && c.products[o.platter] != null && c.products[o.platter] !== "";
-      const blank = num(c.products[o.platter]);
       const standName = o.stand && o.stand !== "none" ? o.stand : null;
       const stand = standName ? num(c.addons[standName]) : 0;
+      // an order can be for several pieces (e.g. 4 plates on one invoice): estimate how many from what was paid
+      const unit = priceOf(o.platter), standPrice = standName ? Number((data.addons.find((a) => a.name === standName) || {}).price) || 0 : 0;
+      const goods = paid - tax - shipIn;
+      const pieces = unit > 0 ? Math.max(1, Math.round((goods - standPrice) / unit)) : 1;
+      const blank = r2(num(c.products[o.platter]) * pieces);
       const missing = (!o.platter || !hasBlank) || (standName && (c.addons[standName] == null || c.addons[standName] === ""));
-      const sales = r2(paid - tax);
-      const costs = r2(blank + stand + supplies + ship + card);
-      done.push({ o, paid, tax, sales, blank, stand, supplies, ship, card, costs, profit: r2(sales - costs), last: new Date(last), missing });
+      const sales = r2(paid - tax - shipIn);
+      const costs = r2(blank + stand + supplies + ship - shipIn + card);   // shipping: label cost less what the customer paid for it
+      done.push({ o, pieces, paid, tax, sales, blank, stand, supplies, ship, shipIn, card, costs, profit: r2(sales - costs), last: new Date(last), missing });
     }
     return { done, open };
   }
@@ -162,9 +182,10 @@
     const { from, to } = periodRange(firstMonth);
     const inP = done.filter((x) => x.last >= from && x.last < to).sort((a, b) => b.last - a.last);
     const sum = (k) => r2(inP.reduce((a, x) => a + x[k], 0));
-    const sales = sum("sales"), blanks = r2(sum("blank") + sum("stand")), supplies = sum("supplies"), ship = sum("ship"), card = sum("card"), tax = sum("tax");
+    const sales = sum("sales"), blanks = r2(sum("blank") + sum("stand")), supplies = sum("supplies"), ship = sum("ship"), shipIn = sum("shipIn"), card = sum("card"), tax = sum("tax");
     const ovh = overheadFor(c, from, to, firstMonth);
-    const profit = r2(sales - blanks - supplies - ship - card - ovh.total);
+    const shipNet = r2(shipIn - ship);
+    const profit = r2(sales - blanks - supplies + shipNet - card - ovh.total);
     const noCosts = !Object.values(c.products).some((v) => v !== "" && v != null) && !c.supplies.length && !c.overhead.length;
     const missing = inP.filter((x) => x.missing).length;
     const openPaid = r2(open.reduce((a, x) => a + x.paid, 0));
@@ -187,10 +208,10 @@
 
         <div class="pf-card">
           <h3>Breakdown</h3>
-          ${line("Sales", m(sales), "", `${inP.length} paid order${inP.length === 1 ? "" : "s"}, shipping charged included, sales tax left out`)}
+          ${line("Sales", m(sales), "", `${inP.length} paid order${inP.length === 1 ? "" : "s"}: platters &amp; stands, without shipping or sales tax`)}
           ${line("Blanks &amp; stands", "−" + m(blanks), "minus")}
           ${line("Supplies", "−" + m(supplies), "minus", c.supplies.length ? `${m(c.supplies.reduce((a, x) => a + num(x.amount), 0))} per order` : "")}
-          ${line("Shipping labels", "−" + m(ship), "minus")}
+          ${line("Shipping", (shipNet < 0 ? "−" : "+") + m(Math.abs(shipNet)), "minus", `Customers paid ${m(shipIn)} · labels cost ${m(ship)}`)}
           ${line("Card fees", "−" + m(card), "minus", `${Number(c.card_pct) || 0}% + ${m(Number(c.card_fixed) || 0)} per card payment`)}
           ${line("Overhead", "−" + m(ovh.total), "minus", ovh.items.map((x) => `${esc(x.label || "Other")} ${m(x.amount)}`).join(" · "))}
           <div class="pf-line total"><span class="k">Profit</span><span class="v ${profit < 0 ? "neg" : ""}">${m(profit)}</span></div>
@@ -201,11 +222,11 @@
         <div class="pf-card">
           <h3>Orders</h3>
           ${inP.length ? `<table class="pf-table"><thead><tr><th>Order</th><th>Sales</th><th>Costs</th><th>Profit</th></tr></thead><tbody>
-            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc(x.o.platter || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) : "", x.supplies ? "supplies " + m(x.supplies) : "", x.ship ? "label " + m(x.ship) : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
+            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc(x.o.platter || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) : "", x.ship || x.shipIn ? `shipping charged ${m(x.shipIn)}, label ${m(x.ship)}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
               <td>${m(x.sales)}</td><td>${m(x.costs)}</td>
               <td class="${x.profit < 0 ? "pf-neg" : ""}">${m(x.profit)}</td></tr>`).join("")}
             </tbody></table>` : `<div class="pf-empty">No orders paid in full in this period.</div>`}
-          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Overhead isn't split across orders; it comes off the total.</p>
+          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Costs include the label, less the shipping the customer paid. When an order's sales are about two or more times its platter's price, it's counted as that many pieces. Overhead isn't split across orders; it comes off the total.</p>
         </div>
 
         <div class="pf-card">

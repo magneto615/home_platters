@@ -668,8 +668,8 @@
         const all = async (q) => { const { data, error } = await q; if (error) throw error; return data; };
         const [orders, payments, invoices, shipments, c] = await Promise.all([
           all(sb.from("inquiries").select("id,name,platter,stand,status").limit(5000)),
-          all(sb.from("payments").select("inquiry_id,amount,method,paid_at").limit(10000)),
-          all(sb.from("invoices").select("inquiry_id,total,tax_amount,status,created_at").not("inquiry_id", "is", null).neq("status", "void").limit(10000)),
+          all(sb.from("payments").select("inquiry_id,invoice_id,amount,method,paid_at").limit(10000)),
+          all(sb.from("invoices").select("id,inquiry_id,source,items,total,tax_amount,status,created_at").not("inquiry_id", "is", null).neq("status", "void").limit(10000)),
           all(sb.from("shipments").select("inquiry_id,rate,status").limit(10000)),
           sb.from("business_costs").select("costs").eq("id", 1).maybeSingle(),
         ]);
@@ -838,9 +838,10 @@
         return {
           orders: rows.map(({ id, name, platter, stand, status }) => ({ id, name, platter, stand, status })),
           payments: [{ inquiry_id: "d3", amount: 75, method: "stripe", paid_at: day(3) }, { inquiry_id: "d4", amount: 120, method: "cash", paid_at: day(8) },
-            { inquiry_id: "d5", amount: 90.63, method: "stripe", paid_at: day(30) }, { inquiry_id: "d5", amount: 90.63, method: "stripe", paid_at: day(2) },
-            ...demoMoney.payments.map((p) => ({ inquiry_id: p.inquiry_id, amount: p.amount, method: p.method, paid_at: p.paid_at }))],
-          invoices: [{ inquiry_id: "d3", total: 150, tax_amount: 0, status: "sent", created_at: day(3) }, { inquiry_id: "d5", total: 181.26, tax_amount: 11.26, status: "paid", created_at: day(3) },
+            { inquiry_id: "d5", invoice_id: "i-d5", amount: 98.55, method: "stripe", paid_at: day(30) }, { inquiry_id: "d5", invoice_id: "i-d5", amount: 98.55, method: "stripe", paid_at: day(2) },
+            ...demoMoney.payments.map((p) => ({ inquiry_id: p.inquiry_id, invoice_id: p.invoice_id, amount: p.amount, method: p.method, paid_at: p.paid_at }))],
+          invoices: [{ id: "i-d3", inquiry_id: "d3", items: [{ label: "Wavy platter", amount: 150 }], total: 150, tax_amount: 0, status: "sent", created_at: day(3) },
+            { id: "i-d5", inquiry_id: "d5", items: [{ label: "Rectangle platter", amount: 150 }, { label: "Large stand", amount: 20 }, { label: "Shipping (USPS Priority)", amount: 14.85 }], total: 197.10, tax_amount: 12.25, status: "paid", created_at: day(3) },
             ...demoMoney.invoices.filter((i) => i.status !== "void")],
           shipments: [{ inquiry_id: "d5", rate: 14.85, status: "delivered" }, ...(window.__demoShip || [])],
           costs: demoCosts,

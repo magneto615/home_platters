@@ -79,10 +79,17 @@ async function upsertStripeInvoice(si: Dict, notify = false) {
   const status = si.status === "paid" ? "paid" : si.status === "void" || si.status === "uncollectible" ? "void" : "sent";
   const paidAt = si.status_transitions?.paid_at ? new Date(si.status_transitions.paid_at * 1000).toISOString() : null;
   const items = (si.lines?.data ?? []).map((l: Dict) => ({ label: String(l.description || "Item").slice(0, 120), amount: (l.amount ?? 0) / 100 }));
+  // Shipping set on a Stripe invoice isn't one of its lines: add it as a "Shipping" line (before tax),
+  // so the order and the Profit screen see it. Sales tax is kept apart from the items too.
+  const shipCents = si.shipping_cost?.amount_subtotal ?? 0;
+  if (shipCents > 0) items.push({ label: "Shipping", amount: shipCents / 100 });
+  const exTax = typeof si.total_excluding_tax === "number" ? si.total_excluding_tax : (si.total ?? 0);   // includes shipping, after discounts
+  const taxCents = Math.max(0, (si.total ?? 0) - exTax);
   const row = {
     inquiry_id: inquiryId, source: "stripe", stripe_invoice_id: si.id, stripe_number: si.number ?? null,
     hosted_url: si.hosted_invoice_url ?? null, customer_email: si.customer_email ?? null, customer_name: si.customer_name ?? null,
     items, total: (si.total ?? 0) / 100, amount_due: (si.total ?? 0) / 100, kind: "full", status, paid_at: paidAt,
+    subtotal: exTax / 100, tax_amount: taxCents / 100, tax_rate: exTax > 0 && taxCents > 0 ? Math.round((taxCents / exTax) * 100000) / 1000 : null,
   };
   let invId = existing?.id;
   if (existing) await admin.from("invoices").update(row).eq("id", existing.id);
