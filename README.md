@@ -63,8 +63,8 @@ adds a dated note.
 **Order tab layout.** A **Customer** section (Came from, Email, Phone, Shipping address) and a **Plate / Plates**
 section. Each plate has its own Size, Stand and House address (the house painted on it); "+ Add another plate"
 adds one. An order never has two identical plates, so there's no quantity. With more than one plate they're saved
-in `inquiries.pieces` (`[{platter, stand, address}]`); `platter` / `stand` / `address` always mirror plate 1, so a
-one-plate order keeps `pieces` empty. New invoices start with one line per plate, the Ship screen picks the biggest
+in `inquiries.pieces` (`[{platter, stand, address, message}]`); `platter` / `stand` / `address` always mirror plate 1, so a
+one-plate order with no message keeps `pieces` empty. New invoices start with one line per plate, the Ship screen picks the biggest
 box and adds up the weight, and Profit counts each plate's blank and stand cost exactly. Orders without a plates
 list still have their piece count estimated from what was paid.
 

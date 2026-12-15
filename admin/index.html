@@ -96,6 +96,9 @@
   .seg.ship-how button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; font-size: 14px; }
   .piece.many { border-bottom: 1px dashed var(--line); padding-top: 10px; }
   .piece.many:first-child { padding-top: 4px; }
+  .piece-msg { align-items: flex-start; }
+  .piece-msg .k { padding-top: 4px; }
+  .piece-msg textarea { resize: none; line-height: 1.35; white-space: pre-wrap; }
   .piece-hd { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
   .piece-del { border: 0; background: none; color: var(--muted); font-size: 12px; margin-left: 10px; cursor: pointer; }
   .piece-add { border: 0; background: none; padding: 0; color: var(--gold); font-weight: 600; font-size: 14px; cursor: pointer; }
@@ -554,6 +557,7 @@
           ? `<div class="row wrap"><span class="k">House address</span><input class="row-input" data-field="address" autocomplete="off" placeholder="Add address" value="${esc(r.address ?? "")}">
               ${mapOf(r.address)}<div class="sugg" data-sugg="address"></div></div>`
           : `<div class="row"><span class="k">House address</span><input class="row-input" data-pf="address" data-pi="${i}" autocomplete="off" placeholder="Add address" value="${esc(p.address ?? "")}">${mapOf(p.address)}</div>`}
+        <div class="row piece-msg"><span class="k">Message</span><textarea class="row-input" data-pf="message" data-pi="${i}" rows="${Math.max(1, String(p.message || "").split("\n").length)}" placeholder="Wording to paint, e.g. The Smiths">${esc(p.message ?? "")}</textarea></div>
       </div>`).join("") + `<div class="row"><button type="button" class="piece-add" data-addpiece>+ Add another plate</button></div>`;
   }
   const platterChoices = () => (liveChoices && liveChoices.platters.length ? liveChoices.platters : PLATTERS);
@@ -1489,7 +1493,7 @@
       const id = route(), r = rows.find((x) => x.id === id); if (!r) return;
       const ps = piecesOf(r);
       if (dp && !confirm(`Remove plate ${Number(dp.dataset.delpiece) + 1} from this order?`)) return;
-      if (ap) ps.push({ platter: "", stand: "", address: "" }); else ps.splice(Number(dp.dataset.delpiece), 1);
+      if (ap) ps.push({ platter: "", stand: "", address: "", message: "" }); else ps.splice(Number(dp.dataset.delpiece), 1);
       await savePieces(id, ps, ap ? "" : "Removed");
       if (ap) { const sels = document.querySelectorAll('select[data-pf="platter"]'); const last = sels[sels.length - 1]; if (last) last.focus(); }
       return;
@@ -1900,8 +1904,8 @@
   });
   // pieces: one row per kind of platter. platter / stand on the order always mirror the first piece.
   async function savePieces(id, list, msg = "Saved") {
-    const ps = list.map((p) => ({ platter: p.platter || "", stand: p.stand || "", address: p.address || "" }));
-    const one = ps.length <= 1, first = ps[0] || {};
+    const ps = list.map((p) => ({ platter: p.platter || "", stand: p.stand || "", address: p.address || "", message: p.message || "" }));
+    const one = ps.length <= 1 && !(ps[0] && ps[0].message), first = ps[0] || {};
     const patch = { pieces: one ? null : ps, platter: first.platter || null, stand: first.stand || null, address: first.address || null };
     if (await save(id, patch, msg)) renderDetail(id);
   }
@@ -1911,7 +1915,7 @@
       const id = route(), r = rows.find((x) => x.id === id); if (!r) return;
       const ps = piecesOf(r), i = Number(e.target.dataset.pi);
       while (ps.length <= i) ps.push({ platter: "", stand: "", address: "" });
-      ps[i][pf] = e.target.value.trim();
+      ps[i][pf] = pf === "message" ? e.target.value.split("\n").map((l) => l.trim()).join("\n").trim() : e.target.value.trim();
       await savePieces(id, ps);
       return;
     }
