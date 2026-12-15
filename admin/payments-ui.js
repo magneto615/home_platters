@@ -130,14 +130,24 @@
   async function prefill(r) {
     const lines = [];
     let pr = { products: [], addons: [] }; try { pr = await A().api.prices(); } catch {}
-    const plat = r.platter ? String((A().platterLabel && A().platterLabel(r.platter)) || r.platter) : "";
-    const prod = pr.products.find((p) => p.name === plat || (p.options || []).includes(plat));
-    if (plat) lines.push({ label: plat + (/(plate|platter)/i.test(plat) ? "" : " platter"), amount: prod ? prod.price : (r.price || "") });
-    const stand = r.stand && r.stand !== "none" ? String((A().standLabel && A().standLabel(r.stand)) || r.stand) : "";
-    if (stand) {
-      const lc = (s) => String(s).toLowerCase(), raw = lc(r.stand), lab = lc(stand);
-      const a = pr.addons.find((x) => lc(x.name) === lab || lc(x.name) === raw || lc(x.name).startsWith(raw) || lc(x.name).startsWith(lab.split(" ")[0]));
-      lines.push({ label: a ? a.name : stand, amount: a ? a.price : "" });
+    const lc = (s) => String(s).toLowerCase();
+    const ps = A().piecesOf ? A().piecesOf(r) : [{ platter: r.platter, stand: r.stand, qty: 1 }];
+    const many = ps.length > 1;
+    const x = (q) => (q > 1 ? ` × ${q}` : "");
+    for (const pc of ps) {
+      const q = Math.max(1, Number(pc.qty) || 1);
+      const plat = pc.platter ? String((A().platterLabel && A().platterLabel(pc.platter)) || pc.platter) : "";
+      const prod = pr.products.find((p) => p.name === plat || (p.options || []).includes(plat));
+      if (plat) {
+        const unit = prod ? prod.price : (!many && q === 1 ? r.price || "" : "");
+        lines.push({ label: plat + (/(plate|platter)/i.test(plat) ? "" : " platter") + x(q), amount: unit === "" ? "" : Math.round(Number(unit) * q * 100) / 100 });
+      }
+      const stand = pc.stand && pc.stand !== "none" ? String((A().standLabel && A().standLabel(pc.stand)) || pc.stand) : "";
+      if (stand) {
+        const raw = lc(pc.stand), lab = lc(stand);
+        const a = pr.addons.find((y) => lc(y.name) === lab || lc(y.name) === raw || lc(y.name).startsWith(raw) || lc(y.name).startsWith(lab.split(" ")[0]));
+        lines.push({ label: (a ? a.name : stand) + x(q), amount: a ? Math.round(Number(a.price) * q * 100) / 100 : "" });
+      }
     }
     lines.push({ label: "Shipping", amount: "" });
     return lines;

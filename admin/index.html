@@ -94,6 +94,9 @@
   .seg button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
   .ship-how { display: flex; width: 100%; margin: 2px 0 12px; }
   .seg.ship-how button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; font-size: 14px; }
+  .piece.many { border-bottom: 1px dashed var(--line); }
+  .piece-del { border: 0; background: none; color: var(--muted); font-size: 12px; margin-left: 10px; cursor: pointer; }
+  .piece-add { border: 0; background: none; padding: 0; color: var(--gold); font-weight: 600; font-size: 14px; cursor: pointer; }
   .ship-done { text-align: center; font-weight: 600; color: var(--st-delivered); margin: 4px 0 12px; }
   .pv-open { font-size: 13px; color: var(--ink); text-decoration-color: var(--gold); white-space: nowrap; }
   .pv-stage { position: relative; overflow: hidden; background: #E9E5DF; display: flex; justify-content: center; border-top: 1px solid var(--line); }
@@ -485,6 +488,14 @@
   const safeUrl = (u) => /^https:\/\//i.test(u || "") || /^\/images\//.test(u || "") ? u : null;
   const platterLabel = (p) => p || "";
   const standLabel = (s) => (s === "none" ? "No stand" : s || "");
+  // the pieces in an order: the pieces list when there is one, else one piece from platter / stand
+  const piecesOf = (r) => (r && Array.isArray(r.pieces) && r.pieces.length ? r.pieces
+    : r && (r.platter || r.stand) ? [{ platter: r.platter || "", stand: r.stand || "", qty: 1 }] : []);
+  const piecesText = (r) => {
+    const ps = piecesOf(r);
+    if (ps.length <= 1 && !(ps[0] && Number(ps[0].qty) > 1)) return platterLabel(r.platter);
+    return ps.map((p) => (Number(p.qty) > 1 ? p.qty + " × " : "") + (platterLabel(p.platter) || "Platter")).join(" + ");
+  };
   // payment label on order cards: Paid / Part paid $x of $y / Invoice sent / Unpaid
   // payment label on every order card (cash, card and Stripe payments all count):
   //   Paid (paid in full) green · Unpaid (an open invoice) red · Partial (some paid, no open invoice) amber
@@ -505,20 +516,31 @@
     return (choicesLoading = api.prices().then((d) => {
       liveChoices.platters = d.products.flatMap((p) => (p.options && p.options.length ? p.options : [p.name]));
       liveChoices.stands = d.addons.map((a) => a.name);
-      if (route()) { document.querySelectorAll("select[data-field=platter], select[data-field=stand]").forEach((el) => {
+      if (route()) { document.querySelectorAll("select[data-pf=platter], select[data-pf=stand]").forEach((el) => {
         const r = rows.find((x) => x.id === route()); if (!r) return;
-        const f = el.dataset.field; el.outerHTML = choiceSelect(f, r[f], f === "platter" ? platterChoices() : standChoices(), f === "platter" ? platterLabel : standLabel);
+        const f = el.dataset.pf, i = Number(el.dataset.pi), pc = piecesOf(r)[i] || {};
+        el.outerHTML = pieceSelect(f, i, pc[f]);
       }); }
     }).catch(() => {}));
   }
+  const pieceSelect = (f, i, cur) => choiceSelect(f, cur, f === "platter" ? platterChoices() : standChoices(), f === "platter" ? platterLabel : standLabel, `data-pf="${f}" data-pi="${i}"`);
+  function piecesRows(r) {
+    const ps = piecesOf(r).length ? piecesOf(r) : [{ platter: "", stand: "", qty: 1 }], many = ps.length > 1;
+    const qtySel = (i, q) => `<select class="row-select" data-pf="qty" data-pi="${i}" aria-label="How many">${Array.from({ length: Math.max(12, q) }, (_, k) => k + 1).map((n) => `<option ${n === q ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+    return ps.map((p, i) => `<div class="piece${many ? " many" : ""}">
+        <div class="row"><span class="k">${many ? `Platter ${i + 1}` : "Platter"}</span>${pieceSelect("platter", i, p.platter)}</div>
+        <div class="row"><span class="k">Stand</span>${pieceSelect("stand", i, p.stand)}</div>
+        <div class="row"><span class="k">How many</span><span class="v">${qtySel(i, Math.max(1, Number(p.qty) || 1))}${many ? `<button type="button" class="piece-del" data-delpiece="${i}">Remove</button>` : ""}</span></div>
+      </div>`).join("") + `<div class="row"><button type="button" class="piece-add" data-addpiece>+ Add a different platter</button></div>`;
+  }
   const platterChoices = () => (liveChoices && liveChoices.platters.length ? liveChoices.platters : PLATTERS);
   const standChoices = () => (liveChoices && liveChoices.stands.length ? liveChoices.stands : STANDS).concat(["none"]);
-  function choiceSelect(field, current, choices, label) {
+  function choiceSelect(field, current, choices, label, attrs) {
     const cur = current || "", list = choices.slice();
     const same = (c) => c === cur;
     if (cur && !list.some(same)) list.unshift(cur); // keep a value that no longer exists visible
     let picked = false; const sel = (c) => { if (picked || !cur || !same(c)) return false; picked = true; return true; };
-    return `<select class="row-select" data-field="${field}" aria-label="${field}">
+    return `<select class="row-select" ${attrs || `data-field="${field}"`} aria-label="${field}">
       <option value="" ${cur ? "" : "selected"}>${field === "platter" ? "Not decided" : "Not chosen"}</option>
       ${list.map((c) => `<option value="${esc(c)}" ${sel(c) ? "selected" : ""}>${esc(c === "none" ? "No stand" : label(c))}</option>`).join("")}</select>`;
   }
@@ -670,7 +692,7 @@
       async profitData() {
         const all = async (q) => { const { data, error } = await q; if (error) throw error; return data; };
         const [orders, payments, invoices, shipments, c] = await Promise.all([
-          all(sb.from("inquiries").select("id,name,platter,stand,status").limit(5000)),
+          all(sb.from("inquiries").select("id,name,platter,stand,pieces,status").limit(5000)),
           all(sb.from("payments").select("inquiry_id,invoice_id,amount,method,paid_at").limit(10000)),
           all(sb.from("invoices").select("id,inquiry_id,source,items,total,tax_amount,status,created_at").not("inquiry_id", "is", null).neq("status", "void").limit(10000)),
           all(sb.from("shipments").select("inquiry_id,rate,status").limit(10000)),
@@ -721,7 +743,7 @@
       },
       async list() {
         const { data, error } = await sb.from("inquiries")
-          .select("id,created_at,updated_at,source,name,email,phone,address,ship_address,platter,stand,message,photos,status,is_read,price,tracking,delivery,notes,email_unread,last_email_at,came_from")
+          .select("id,created_at,updated_at,source,name,email,phone,address,ship_address,platter,stand,message,photos,status,is_read,price,tracking,delivery,pieces,notes,email_unread,last_email_at,came_from")
           .order("created_at", { ascending: false }).limit(1000);
         if (error) throw error;
         // payment summary per order (labels on the order cards); optional, so the list still loads without it
@@ -1091,7 +1113,7 @@
   // ---------- list ----------
   function renderList() {
     const q = query.trim().toLowerCase();
-    const searchable = (r) => [r.name, r.email, r.phone, r.address, r.ship_address, r.message, r.notes, platterLabel(r.platter), r.tracking].join(" ").toLowerCase();
+    const searchable = (r) => [r.name, r.email, r.phone, r.address, r.ship_address, r.message, r.notes, piecesText(r), r.tracking].join(" ").toLowerCase();
     $("tabs").innerHTML = TABS.map((t) => {
       const n = rows.filter(t.match).length;
       return `<button class="tab" role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}">${esc(t.label)}${t.id !== "all" && n ? `<span class="count">${n}</span>` : ""}</button>`;
@@ -1126,7 +1148,7 @@
         <span class="dot ${r.is_read ? "read" : ""}" aria-label="${r.is_read ? "" : "Unread"}"></span>
         <span class="card-body">
           <span class="card-top"><span class="card-name">${esc(r.name || r.email || "No name")}</span>${r.email_unread ? `<span class="mail-tag">${SW_ICON.read}New email</span>` : ""}<span class="card-date">${esc(relDate(r.email_unread && r.last_email_at ? r.last_email_at : r.created_at))}</span></span>
-          <span class="card-sub">${showPill ? pill(r.status) + "&nbsp; " : ""}${payTag(r)}${esc([platterLabel(r.platter), money(r.price)].filter(Boolean).join(" · "))}</span>
+          <span class="card-sub">${showPill ? pill(r.status) + "&nbsp; " : ""}${payTag(r)}${esc([piecesText(r), money(r.price)].filter(Boolean).join(" · "))}</span>
           ${r.message ? `<span class="card-msg">${esc(r.message)}</span>` : ""}
         </span>
       </button>
@@ -1439,6 +1461,16 @@
       return;
     }
 
+    const ap = e.target.closest("[data-addpiece]"), dp = e.target.closest("[data-delpiece]");
+    if (ap || dp) {
+      const id = route(), r = rows.find((x) => x.id === id); if (!r) return;
+      const ps = piecesOf(r).map((p) => ({ ...p }));
+      if (!ps.length) ps.push({ platter: "", stand: "", qty: 1 });
+      if (ap) ps.push({ platter: "", stand: "", qty: 1 }); else ps.splice(Number(dp.dataset.delpiece), 1);
+      await savePieces(id, ps, ap ? "" : "Removed");
+      if (ap) { const sels = document.querySelectorAll('select[data-pf="platter"]'); const last = sels[sels.length - 1]; if (last) last.focus(); }
+      return;
+    }
     const dv = e.target.closest("[data-delivery]");
     if (dv) {
       const id = route(), r = rows.find((x) => x.id === id); if (!r) return;
@@ -1729,8 +1761,7 @@
         <div class="dpane" data-dpane="order" ${detailTab === "order" ? "" : "hidden"}>
           <div class="section">
             <div class="row"><span class="k">Came from</span><span class="v">${sourceSelect(r.source)}${r.came_from ? `<span class="row-note">${esc(r.came_from)}</span>` : ""}</span></div>
-            <div class="row"><span class="k">Platter</span>${choiceSelect("platter", r.platter, platterChoices(), platterLabel)}</div>
-            <div class="row"><span class="k">Stand</span>${choiceSelect("stand", r.stand, standChoices(), standLabel)}</div>
+            ${piecesRows(r)}
             <div class="row"><span class="k">Email</span><input class="row-input" data-field="email" type="email" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Add email" value="${esc(r.email ?? "")}">
               ${r.email ? `<button class="row-act" data-dtab="emails" aria-label="Open emails"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></button>` : ""}</div>
             <div class="row wrap"><span class="k">Phone</span><input class="row-input" data-field="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="Add phone" value="${esc(r.phone ?? "")}">
@@ -1842,7 +1873,23 @@
       if (await save(id, { status: to }, to === "archived" ? "Archived" : "Restored")) history.back();
     }
   });
+  // pieces: one row per kind of platter. platter / stand on the order always mirror the first piece.
+  async function savePieces(id, list, msg = "Saved") {
+    const ps = list.map((p) => ({ platter: p.platter || "", stand: p.stand || "", qty: Math.max(1, Number(p.qty) || 1) }));
+    const one = ps.length <= 1 && (!ps[0] || ps[0].qty === 1);
+    const patch = { pieces: one ? null : ps, platter: (ps[0] && ps[0].platter) || null, stand: (ps[0] && ps[0].stand) || null };
+    if (await save(id, patch, msg)) renderDetail(id);
+  }
   $("view").addEventListener("change", async (e) => {
+    const pf = e.target.dataset?.pf;
+    if (pf) {
+      const id = route(), r = rows.find((x) => x.id === id); if (!r) return;
+      const ps = piecesOf(r).map((p) => ({ ...p })), i = Number(e.target.dataset.pi);
+      while (ps.length <= i) ps.push({ platter: "", stand: "", qty: 1 });
+      ps[i][pf] = pf === "qty" ? Number(e.target.value) : e.target.value;
+      await savePieces(id, ps);
+      return;
+    }
     const f = e.target.dataset?.field; const id = route(); if (!f || !id) return;
     let v = e.target.value.trim();
     if (f === "price") {
@@ -2004,7 +2051,7 @@
     else showLogin();
   })();
 
-  window.HPP_ADMIN = { api, esc, toast, money, $, platterLabel, standLabel, rerender: render, rows: () => rows, saveOrder: async (id, patch) => { const ok = await save(id, patch); if (ok && route() === id) renderDetail(id); return ok; }, reloadThread: (id) => { if (route() === id) loadThread(id); } };
+  window.HPP_ADMIN = { api, esc, toast, money, $, platterLabel, standLabel, piecesOf, piecesText, rerender: render, rows: () => rows, saveOrder: async (id, patch) => { const ok = await save(id, patch); if (ok && route() === id) renderDetail(id); return ok; }, reloadThread: (id) => { if (route() === id) loadThread(id); } };
 
   if ("serviceWorker" in navigator) {
     // When a new version of the app installs, reload once so it shows right away.

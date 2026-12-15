@@ -108,15 +108,27 @@
       tax = r2(tax); shipIn = r2(shipIn);
       const card = r2(ps.filter((p) => p.method === "stripe").reduce((a, p) => a + Number(p.amount) * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0), 0));
       const ship = r2((ships[o.id] || []).filter((s) => s.status !== "refunded" && Number(s.rate) > 0).reduce((a, s) => a + Number(s.rate), 0));
-      const hasBlank = o.platter && c.products[o.platter] != null && c.products[o.platter] !== "";
-      const standName = o.stand && o.stand !== "none" ? o.stand : null;
-      const stand = standName ? num(c.addons[standName]) : 0;
-      // an order can be for several pieces (e.g. 4 plates on one invoice): estimate how many from what was paid
-      const unit = priceOf(o.platter), standPrice = standName ? Number((data.addons.find((a) => a.name === standName) || {}).price) || 0 : 0;
-      const goods = paid - tax - shipIn;
-      const pieces = unit > 0 ? Math.max(1, Math.round((goods - standPrice) / unit)) : 1;
-      const blank = r2(num(c.products[o.platter]) * pieces);
-      const missing = (!o.platter || !hasBlank) || (standName && (c.addons[standName] == null || c.addons[standName] === ""));
+      const isSet = (map, k) => map[k] != null && map[k] !== "";
+      let pieces, blank, stand, missing;
+      if (Array.isArray(o.pieces) && o.pieces.length) {
+        // the order lists its pieces: count them exactly
+        pieces = 0; blank = 0; stand = 0; missing = false;
+        for (const pc of o.pieces) {
+          const q = Math.max(1, Number(pc.qty) || 1), sn = pc.stand && pc.stand !== "none" ? pc.stand : null;
+          pieces += q; blank += num(c.products[pc.platter]) * q; stand += sn ? num(c.addons[sn]) * q : 0;
+          if (!pc.platter || !isSet(c.products, pc.platter) || (sn && !isSet(c.addons, sn))) missing = true;
+        }
+        blank = r2(blank); stand = r2(stand);
+      } else {
+        const standName = o.stand && o.stand !== "none" ? o.stand : null;
+        stand = standName ? num(c.addons[standName]) : 0;
+        // no pieces list: estimate how many pieces from what was paid (e.g. 4 plates on one invoice)
+        const unit = priceOf(o.platter), standPrice = standName ? Number((data.addons.find((a) => a.name === standName) || {}).price) || 0 : 0;
+        const goods = paid - tax - shipIn;
+        pieces = unit > 0 ? Math.max(1, Math.round((goods - standPrice) / unit)) : 1;
+        blank = r2(num(c.products[o.platter]) * pieces);
+        missing = (!o.platter || !isSet(c.products, o.platter)) || (standName && !isSet(c.addons, standName));
+      }
       const sales = r2(paid - tax - shipIn);
       const costs = r2(blank + stand + supplies + ship - shipIn + card);   // shipping: label cost less what the customer paid for it
       done.push({ o, pieces, paid, tax, sales, blank, stand, supplies, ship, shipIn, card, costs, profit: r2(sales - costs), last: new Date(last), missing });
@@ -157,12 +169,12 @@
   function productNames() {
     // the products on the website, plus any platter name used on an order
     const names = new Set(data.products.flatMap((p) => (p.options && p.options.length ? p.options : [p.name])));
-    data.orders.forEach((o) => { if (o.platter) names.add(o.platter); });
+    data.orders.forEach((o) => { if (o.platter) names.add(o.platter); (o.pieces || []).forEach((pc) => pc.platter && names.add(pc.platter)); });
     return [...names];
   }
   function standNames() {
     const names = new Set(data.addons.map((a) => a.name));
-    data.orders.forEach((o) => { if (o.stand && o.stand !== "none") names.add(o.stand); });
+    data.orders.forEach((o) => { [o, ...(o.pieces || [])].forEach((x) => { if (x.stand && x.stand !== "none") names.add(x.stand); }); });
     return [...names];
   }
   function priceOf(name) {
@@ -222,11 +234,11 @@
         <div class="pf-card">
           <h3>Orders</h3>
           ${inP.length ? `<table class="pf-table"><thead><tr><th>Order</th><th>Sales</th><th>Costs</th><th>Profit</th></tr></thead><tbody>
-            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc(x.o.platter || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) : "", x.ship || x.shipIn ? `shipping charged ${m(x.shipIn)}, label ${m(x.ship)}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
+            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) : "", x.ship || x.shipIn ? `shipping charged ${m(x.shipIn)}, label ${m(x.ship)}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
               <td>${m(x.sales)}</td><td>${m(x.costs)}</td>
               <td class="${x.profit < 0 ? "pf-neg" : ""}">${m(x.profit)}</td></tr>`).join("")}
             </tbody></table>` : `<div class="pf-empty">No orders paid in full in this period.</div>`}
-          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Costs include the label, less the shipping the customer paid. When an order's sales are about two or more times its platter's price, it's counted as that many pieces. Overhead isn't split across orders; it comes off the total.</p>
+          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Costs include the label, less the shipping the customer paid. An order with a pieces list counts each piece. Without one, when its sales are about two or more times its platter's price, it's counted as that many pieces. Overhead isn't split across orders; it comes off the total.</p>
         </div>
 
         <div class="pf-card">

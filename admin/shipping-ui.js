@@ -73,8 +73,13 @@
     const { esc, toast } = A();
     const [stt, ss] = await Promise.all([shipStatus(), A().api.siteList("site_settings").then((x) => x[0] || {}).catch(() => ({}))]);
     const presets = Array.isArray(ss.box_presets) && ss.box_presets.length ? ss.box_presets : [];
-    const pre = presetFor(r, presets);
-    const standLb = /large/i.test(r.stand || "") ? 1 : /small/i.test(r.stand || "") ? 0.5 : 0;
+    // several pieces: the biggest box, and the weight of every piece and stand added up
+    const sLb = (st) => (/large/i.test(st || "") ? 1 : /small/i.test(st || "") ? 0.5 : 0);
+    const pcs = (A().piecesOf ? A().piecesOf(r) : []).map((p) => ({ ...p, q: Math.max(1, Number(p.qty) || 1), pre: presetFor({ platter: p.platter }, presets) }));
+    const vol = (p) => (Number(p.length) || 0) * (Number(p.width) || 0) * (Number(p.height) || 0);
+    const pre = pcs.length > 1 ? pcs.reduce((a, p) => (vol(p.pre) > vol(a) ? p.pre : a), pcs[0].pre) : presetFor(r, presets);
+    const total = pcs.reduce((a, p) => a + (Number(p.pre.weight_lb) || 0) * p.q + sLb(p.stand) * p.q, 0);
+    const standLb = pcs.length > 1 || (pcs[0] && pcs[0].q > 1) ? Math.max(0, total - (Number(pre.weight_lb) || 0)) : sLb(r.stand);
     // the shipping address if there is one, otherwise the house address
     r = (A().rows && A().rows().find((x) => x.id === r.id)) || r;
     const a = parseAddress(r.ship_address || r.address);
