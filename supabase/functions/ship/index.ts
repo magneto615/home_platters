@@ -163,9 +163,12 @@ Deno.serve(async (req) => {
     if (body.action === "label") {
       const { data: s } = await admin.from("shipments").select("easypost_shipment_id").eq("id", body.id).maybeSingle();
       if (!s?.easypost_shipment_id) return json({ error: "Label not found." }, 404);
-      const shp = await ep(`shipments/${encodeURIComponent(s.easypost_shipment_id)}`);
-      const pl = shp.postage_label ?? {};
-      const png = [pl.label_url].find((u) => u && /\.png(\?|$)/i.test(u)) ?? null;
+      const isPng = (u: unknown) => typeof u === "string" && /\.png(\?|$)/i.test(u);
+      const id = encodeURIComponent(s.easypost_shipment_id);
+      let pl = (await ep(`shipments/${id}`)).postage_label ?? {};
+      // labels bought as PDF may only have the PDF: ask EasyPost for a PNG copy (free)
+      if (!isPng(pl.label_url)) pl = (await ep(`shipments/${id}/label?file_format=PNG`)).postage_label ?? pl;
+      const png = isPng(pl.label_url) ? pl.label_url : null;
       return json({ png, pdf: pl.label_pdf_url ?? null });
     }
 

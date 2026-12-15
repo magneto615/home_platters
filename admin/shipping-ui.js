@@ -83,9 +83,9 @@
   async function printLabel(s) {
     if (!s) return;
     const { esc, toast } = A();
-    let png = null;
-    try { png = (await A().api.ship({ action: "label", id: s.id })).png; } catch { /* fall back to the PDF below */ }
-    if (!png) { toast("Couldn't get the label picture, opening the PDF instead"); window.open(s.label_url, "_blank", "noopener"); return; }
+    let png = null, why = "";
+    try { png = (await A().api.ship({ action: "label", id: s.id })).png; } catch (err) { why = err.message || ""; }
+    if (!png) { console.warn("label picture", why); toast("Couldn't get the label picture, opening the PDF instead"); window.open(s.label_url, "_blank", "noopener"); return; }
     let side = localStorage.getItem("hpp-label-side") === "1";
     const w = sheet("Print label", `
       <div style="font-size:13px;color:var(--muted);text-align:center">Prints at the real 4 × 6 inch size on regular 8.5 × 11 paper. In the print screen, keep Paper Size on US Letter.</div>
