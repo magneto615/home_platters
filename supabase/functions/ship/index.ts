@@ -125,6 +125,8 @@ Deno.serve(async (req) => {
       const rates = (shp.rates ?? []).map((r: Dict) => ({ id: r.id, carrier: r.carrier, service: r.service, rate: Number(r.rate),
         retail: r.retail_rate ? Number(r.retail_rate) : null, days: r.delivery_days ?? r.est_delivery_days ?? null }))
         .sort((a: Dict, b: Dict) => a.rate - b.rate);
+      // Getting rates is free, so make sure the tracking webhook matches the key's mode before the first label.
+      await ensureWebhook().catch((e) => console.error("webhook", e));
       const warn = (shp.messages ?? []).map((m: Dict) => m.message).filter(Boolean);
       if (!rates.length) return json({ error: warn[0] || "No rates came back. Check the address and package size." }, 400);
       return json({ shipment_id: shp.id, rates, warnings: warn.slice(0, 3), to_verified: shp.to_address?.verifications?.delivery?.success ?? null });
