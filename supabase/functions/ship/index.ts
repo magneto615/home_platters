@@ -165,7 +165,7 @@ Deno.serve(async (req) => {
     if (body.action === "letter") {
       const { data: s } = await admin.from("shipments").select("id, label_url").eq("id", body.id).maybeSingle();
       if (!s?.label_url || !/^https:\/\//i.test(s.label_url)) return json({ error: "Label not found." }, 404);
-      const side = body.layout === "side";
+      const side = body.layout !== "up"; // the app always asks for sideways
       const res = await fetch(s.label_url);
       if (!res.ok) return json({ error: "Couldn't download the label." }, 400);
       const bytes = new Uint8Array(await res.arrayBuffer());

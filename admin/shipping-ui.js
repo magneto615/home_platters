@@ -64,38 +64,23 @@
   function printLabel(s, changed) {
     if (!s) return;
     const { esc, toast } = A();
-    let side = localStorage.getItem("hpp-label-side") === "1", seq = 0;
     const w = sheet("Label", `
-      <div style="font-size:13px;color:var(--muted);text-align:center">${esc([s.carrier, svc(s.service)].filter(Boolean).join(" "))} · ${esc(s.tracking || "")}<br>Prints at the real 4 × 6 inch size on regular 8.5 × 11 paper.</div>
-      <div style="display:flex;gap:8px;margin:12px 0 4px">
-        <button class="tool-btn" data-side="0" style="flex:1">Upright</button>
-        <button class="tool-btn" data-side="1" style="flex:1">Sideways, top half</button>
-      </div>
-      <div class="shp-lbl-prev"><i data-box></i></div>
-      <div style="font-size:12px;color:var(--muted);text-align:center" data-hint></div>
-      <a class="mny-go" data-open style="display:block;text-align:center;text-decoration:none;margin-top:12px" target="_blank" rel="noopener">Getting the label ready…</a>
+      <div class="shp-lbl-prev"><i style="left:25px;top:15px;width:120px;height:80px"></i></div>
+      <a class="mny-go" data-open style="display:block;text-align:center;text-decoration:none;margin-top:12px;opacity:.6" target="_blank" rel="noopener">Getting the label ready…</a>
       <a href="${esc(s.label_url)}" target="_blank" rel="noopener" style="display:block;text-align:center;font-size:13px;color:var(--muted);margin-top:12px">Open the original 4×6 PDF instead</a>
       ${s.status === "label" ? `<div style="border-top:1px solid var(--line);margin-top:28px;padding-top:16px;text-align:center">
         <button class="tool-btn" data-refund style="color:#A33">Void this label</button>
         <div style="font-size:12px;color:var(--muted);margin-top:6px">Refunds the postage. Only for a package the carrier hasn't picked up.</div></div>` : ""}`);
     const open = w.querySelector("[data-open]");
-    const draw = async () => {
-      w.querySelectorAll("[data-side]").forEach((b) => { const on = (b.dataset.side === "1") === side; b.style.borderColor = on ? "var(--gold)" : ""; b.style.fontWeight = on ? "600" : ""; });
-      // the letter page shrunk down (20 px per inch), with the label where it will print
-      Object.assign(w.querySelector("[data-box]").style, side ? { left: "25px", top: "15px", width: "120px", height: "80px" } : { left: "45px", top: "10px", width: "80px", height: "120px" });
-      w.querySelector("[data-hint]").textContent = side ? "Fits the top half of the sheet, or a half-sheet label." : "Upright at the top of the sheet. Cut it out and tape it on.";
-      const my = ++seq; open.removeAttribute("href"); open.style.opacity = ".6"; open.textContent = "Getting the label ready…";
+    // always sideways in the top half of a letter sheet (Chris, Dec 15)
+    (async () => {
       try {
-        const { url } = await A().api.ship({ action: "letter", id: s.id, layout: side ? "side" : "up" });
-        if (my !== seq) return;
+        const { url } = await A().api.ship({ action: "letter", id: s.id, layout: "side" });
         open.href = url; open.style.opacity = ""; open.textContent = "Open to print";
-      } catch (err) { if (my === seq) { open.textContent = "Couldn't make the letter page"; toast(err.message || "Use the original PDF below"); } }
-    };
-    draw();
+      } catch (err) { open.textContent = "Couldn't make the letter page"; toast(err.message || "Use the original PDF below"); }
+    })();
     w.addEventListener("click", async (e) => {
       if (e.target.closest("[data-open]") && !open.href) { e.preventDefault(); return; }
-      const b = e.target.closest("[data-side]");
-      if (b) { side = b.dataset.side === "1"; localStorage.setItem("hpp-label-side", side ? "1" : "0"); draw(); return; }
       const rf = e.target.closest("[data-refund]");
       if (rf) {
         if (!confirm("Void this label and get the postage refunded?\n\nOnly do this if the package hasn't been handed to the carrier. The app checks the carrier's tracking first and won't void a label that has been scanned.")) return;
