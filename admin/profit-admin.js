@@ -174,7 +174,7 @@
     return { done, open };
   }
 
-  // Active orders not paid in full yet (Invoiced, Painting, Shipped, or Delivered but unpaid): what they should earn.
+  // Orders not archived and not paid in full yet (New included): what they should earn.
   // Sales = what the invoices ask for without sales tax, or the order's price, or the website prices of its plates and stands.
   // Costs as for paid orders; card fees assume what's still owed is paid by card.
   function expected(c, doneIds) {
@@ -182,7 +182,7 @@
     const fee = (amt) => amt > 0 ? amt * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0) : 0;
     const out = [];
     for (const o of data.orders) {
-      if (doneIds.has(o.id) || !["quoted", "painting", "shipped", "delivered"].includes(o.status)) continue;
+      if (doneIds.has(o.id) || o.status === "archived") continue;   // every order that isn't archived (Chris, Dec 15)
       const iv = data.invoices.filter((i) => i.inquiry_id === o.id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
       const ps = data.payments.filter((p) => p.inquiry_id === o.id);
       const paid = r2(ps.reduce((a, p) => a + Number(p.amount), 0));
@@ -319,9 +319,9 @@
           const ex = expected(c, new Set(done.map((x) => x.o.id)));
           if (!ex.length) return "";
           const t = (k) => r2(ex.reduce((a, x) => a + x[k], 0));
-          const label = { quoted: "Invoiced", painting: "Painting", shipped: "Shipped", delivered: "Delivered" };
+          const label = { new: "New", quoted: "Invoiced", painting: "Painting", shipped: "Shipped", delivered: "Delivered" };
           return `<div class="pf-card">
-          <h3>Expected from active orders</h3>
+          <h3>Expected from open orders</h3>
           <div class="pf-tiles" style="margin-top:4px">
             <div class="pf-tile"><div class="n">${m0(t("sales"))}</div><div class="l">Sales</div></div>
             <div class="pf-tile"><div class="n">${m0(t("costs"))}</div><div class="l">Costs</div></div>
@@ -331,7 +331,7 @@
           ${ex.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(label[x.o.status] || "")} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}<br>from the ${esc(x.from)}${x.paid ? ` · ${m(x.paid)} paid so far` : ""}${x.missing && x.from === "website prices" ? ' · <span class="pf-neg">no price</span>' : ""}</small></td>
             <td>${m(x.sales)}</td><td>${m(x.costs)}</td><td class="${x.profit < 0 ? "pf-neg" : ""}">${m(x.profit)}</td></tr>`).join("")}
           </tbody></table>
-          <p class="pf-note">Orders that are Invoiced, Painting, Shipped or Delivered but not paid in full. New inquiries aren't included. Sales come from the invoice (without sales tax), or the order's price, or the website prices of its plates and stands. Costs are worked out the same way as paid orders, assuming the rest is paid by card. This isn't in the totals above.</p>
+          <p class="pf-note">Every order that isn't archived and isn't paid in full, New ones included. Sales come from the invoice (without sales tax), or the order's price, or the website prices of its plates and stands. Costs are worked out the same way as paid orders, assuming the rest is paid by card. This isn't in the totals above.</p>
         </div>`;
         })()}
 
