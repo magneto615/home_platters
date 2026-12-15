@@ -41,15 +41,15 @@
     let list = [];
     try { list = await A().api.shipments(r.id); } catch { /* table may be empty */ }
     if (!document.body.contains(box)) return;
-    box.innerHTML = `${list.length ? `<div class="shp-list">${list.map((s) => `<div class="shp-it"${s.status === "refunded" ? ' style="color:var(--muted)"' : ""}>
+    box.innerHTML = `${list.length ? `<div class="shp-list">${list.map((s) => `<div class="shp-it"${s.status === "refunded" ? ' style="color:var(--muted)"' : s.label_url ? ` data-print="${esc(s.id)}" role="button" style="cursor:pointer"` : ""}>
         <span class="t">${esc([s.carrier, svc(s.service)].filter(Boolean).join(" "))}${s.rate ? ` · <span${s.status === "refunded" ? ' style="text-decoration:line-through"' : ""}>${m(s.rate)}</span>` : ""}
           <small>${esc(s.tracking || "")} · ${day(s.created_at)} · ${s.status === "delivered" ? "delivered ✓" : s.status === "refunded" ? "label voided" : s.status === "in_transit" ? "in transit" : s.label_url ? "label bought" : "tracking"}</small></span>
-        ${s.label_url && s.status !== "refunded" ? `<a href="${esc(s.label_url)}" data-print="${esc(s.id)}" target="_blank" rel="noopener">Label</a>` : ""}
+        ${s.label_url && s.status !== "refunded" ? `<span style="color:var(--gold);font-weight:600">Label ›</span>` : ""}
       </div>`).join("")}</div>` : ""}
       ${["delivered", "archived"].includes(r.status) ? "" : `<button class="tool-btn" data-ship style="margin:2px 0 8px">📦 Ship · buy a label</button>`}`;
     box.onclick = async (e) => {
       const pr = e.target.closest("[data-print]");
-      if (pr) { e.preventDefault(); printLabel(list.find((x) => x.id === pr.dataset.print), () => load(r, box)); return; }
+      if (pr) { printLabel(list.find((x) => x.id === pr.dataset.print), () => load(r, box)); return; }
       const b = e.target.closest("[data-ship]");
       if (b) {
         if (b.disabled) return; const label = b.innerHTML; b.disabled = true; b.innerHTML = `<span class="spin" style="width:14px;height:14px;vertical-align:-2px;margin-right:8px"></span>Opening…`;
