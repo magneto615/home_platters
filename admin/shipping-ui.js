@@ -52,8 +52,8 @@
     let list = [];
     try { list = await A().api.shipments(r.id); } catch { /* table may be empty */ }
     if (!document.body.contains(box)) return;
-    box.innerHTML = `${list.length ? `<div class="shp-list">${list.map((s) => `<div class="shp-it">
-        <span class="t">${esc([s.carrier, svc(s.service)].filter(Boolean).join(" "))}${s.rate ? " · " + m(s.rate) : ""}
+    box.innerHTML = `${list.length ? `<div class="shp-list">${list.map((s) => `<div class="shp-it"${s.status === "refunded" ? ' style="color:var(--muted)"' : ""}>
+        <span class="t">${esc([s.carrier, svc(s.service)].filter(Boolean).join(" "))}${s.rate ? ` · <span${s.status === "refunded" ? ' style="text-decoration:line-through"' : ""}>${m(s.rate)}</span>` : ""}
           <small>${esc(s.tracking || "")} · ${day(s.created_at)} · ${s.status === "delivered" ? "delivered ✓" : s.status === "refunded" ? "label voided" : s.status === "in_transit" ? "in transit" : s.label_url ? "label bought" : "tracking"}</small></span>
         ${s.label_url && s.status !== "refunded" ? `<a href="${esc(s.label_url)}" data-print="${esc(s.id)}" target="_blank" rel="noopener">Print label</a>` : ""}
         ${s.label_url && s.status === "label" ? `<button class="x" data-refund="${esc(s.id)}" style="border:0;background:none;color:var(--muted);font-size:12px">Void</button>` : ""}
