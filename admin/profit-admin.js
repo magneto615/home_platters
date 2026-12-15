@@ -250,7 +250,7 @@
         <button type="button" class="btn" data-goto-costs>Edit costs</button>
         <p class="pf-note" style="text-align:center;margin-top:10px">${noCosts ? "" : "Costs are only seen in this app, never on the website."}</p>
       </div>`;
-    window.scrollTo(0, 0);
+    (window.HPP_SCROLL_TOP || (() => window.scrollTo(0, 0)))();
   }
 
   function perPiece(c) {

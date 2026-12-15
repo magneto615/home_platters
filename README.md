@@ -8,6 +8,9 @@ The website **homepaintedplatters.com** and the **Orders app** at **homepaintedp
 - **Orders app**: a web app (on iPhone: open it in Safari → Share → Add to Home Screen) for orders,
   customer email, invoices and card payments, shipping labels, photo tools, stats and editing the
   website. Every login has the same access.
+  On phones the app scrolls inside its own frame rather than the whole page, so the bottom dock stays
+  put even when iOS loses track of the screen size (after the keyboard closes, or after a long time
+  in the background). If iOS still gets it wrong, the app re-measures the screen when it comes back.
 - **Database, logins, photos and server functions**: one free [Supabase](https://supabase.com) project.
 
 ---

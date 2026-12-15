@@ -318,6 +318,13 @@
   .login h1 { font-size: 28px; margin-bottom: 20px; }
   .login .input { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; margin-bottom: 10px; }
   .err { color: #B42318; font-size: 14px; min-height: 20px; margin: 4px 0 10px; }
+  /* phones: the page scrolls inside #app, never the document itself. iOS home-screen apps can
+     lose track of the bottom of the screen (after the keyboard, or after a long time in the
+     background), and while the document scrolls, "fixed" bars then drift up with the page. */
+  @media (max-width: 999px) {
+    #app { position: fixed; top: 0; left: 0; right: 0; bottom: 0; overflow-y: auto; overflow-x: hidden;
+      -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+  }
   /* ---------- desktop / laptop: sidebar + list beside the open order ---------- */
   @media (min-width: 1000px) {
     :root { --side-w: 228px; --list-w: 400px; }
@@ -483,6 +490,11 @@
 
   // ---------- helpers ----------
   const $ = (id) => document.getElementById(id);
+  // On phones the page scrolls inside #app (see the CSS note); on wide screens the document scrolls.
+  const scroller = () => { const a = document.getElementById("app"); return a && a.scrollHeight > a.clientHeight && getComputedStyle(a).overflowY === "auto" ? a : null; };
+  const pageY = () => { const a = scroller(); return a ? a.scrollTop : window.scrollY; };
+  const scrollPage = (y) => { const a = document.getElementById("app"); if (a) a.scrollTop = y; window.scrollTo(0, y); };
+  window.HPP_SCROLL_TOP = () => scrollPage(0);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const safeUrl = (u) => /^https:\/\//i.test(u || "") || /^\/images\//.test(u || "") ? u : null;
@@ -1160,7 +1172,7 @@
     const b = e.target.closest("[data-tab]"); if (!b) return;
     tab = b.dataset.tab; query = ""; $("search").value = "";
     try { localStorage.setItem("hpp-tab", tab); } catch {}
-    renderList(); window.scrollTo(0, 0); $("list-pane").scrollTop = 0;
+    renderList(); scrollPage(0); $("list-pane").scrollTop = 0;
   });
   // the list beside an open order (wide screens)
   $("list-pane").addEventListener("click", (e) => {
@@ -1717,7 +1729,7 @@
     const r = rows.find((x) => x.id === id);
     if (!r) { detailShownFor = null; $("view").innerHTML = `<div class="empty"><h2>${rows.length ? "Not found" : "Loading…"}</h2></div>`; return; }
     const sameOrder = detailShownFor === id;
-    const keepY = sameOrder ? window.scrollY : 0;
+    const keepY = sameOrder ? pageY() : 0;
     const oldThread = sameOrder && $("thread-list") ? $("email-thread").innerHTML : null;
     const oldMoney = sameOrder && $("money-box") ? $("money-box").innerHTML : null;
     const oldReply = sameOrder && $("reply-text") ? $("reply-text").value : "";
@@ -1816,12 +1828,12 @@
             : `<button class="tool-btn" data-handdeliver style="margin:4px 0 12px">🤝 Mark hand-delivered</button>`) : ""}
         </div>
       </div>`;
-    window.scrollTo(0, keepY);
+    scrollPage(keepY);
     hydratePhotos();
     if (r.email && oldThread) {
       $("email-thread").innerHTML = oldThread;
       if ($("reply-text")) $("reply-text").value = oldReply;
-      window.scrollTo(0, keepY);
+      scrollPage(keepY);
     } else if (r.email) loadThread(r.id);
     paintSuggestions(r);
     if (window.HPP_MONEY) window.HPP_MONEY.load(r);
@@ -1907,21 +1919,46 @@
     }
   });
 
-  // iOS home-screen apps sometimes leave the dock floating mid-screen after the keyboard
-  // closes (the page "thinks" the screen is shorter). Keep fixed bars glued to the real bottom.
+  // iOS home-screen apps sometimes lose track of the bottom of the screen: after the keyboard
+  // closes, or after the app has sat in the background, the page "thinks" the screen is shorter
+  // or shifted, and fixed bars float or drift. Phones scroll inside #app (so the document itself
+  // never moves); this keeps the bars glued to the real bottom and forces iOS to re-measure
+  // the screen when it has got stuck.
   (function keepDockDown() {
-    const vv = window.visualViewport; if (!vv) return;
+    const vv = window.visualViewport;
+    const phone = matchMedia("(max-width: 999px)");
     const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+    const tallest = {};   // tallest screen height seen, per orientation
     const fix = () => {
+      if (!vv) return;
       const bars = [document.querySelector(".tabbar"), $("add")];
       const gap = typing() ? 0 : Math.round(vv.offsetTop + vv.height - window.innerHeight);
       bars.forEach((el) => { if (el) el.style.transform = gap > 1 ? `translateY(${gap}px)` : ""; });
     };
-    const settle = () => { if (typing()) return; window.scrollTo(window.scrollX, window.scrollY); fix(); setTimeout(fix, 250); };
-    vv.addEventListener("resize", fix); vv.addEventListener("scroll", fix);
+    const unstick = () => {
+      if (typing() || document.hidden) return;
+      if (phone.matches && (window.scrollY || window.scrollX)) window.scrollTo(0, 0);   // the document should never be scrolled on a phone
+      const k = window.innerWidth > window.innerHeight ? "land" : "port";
+      tallest[k] = Math.max(tallest[k] || 0, window.innerHeight);
+      const app = $("app");
+      if (phone.matches && app && !app.classList.contains("hidden") && window.innerHeight < tallest[k] - 20) {
+        // the screen "shrank" and stayed that way: hide and re-show the full-screen app, which makes iOS re-measure
+        const y = app.scrollTop;
+        app.style.display = "none"; void app.offsetHeight; app.style.display = "";
+        app.scrollTop = y;
+      }
+      fix();
+    };
+    const settle = () => { unstick(); setTimeout(unstick, 250); setTimeout(unstick, 800); };
+    if (vv) { vv.addEventListener("resize", () => { fix(); if (!typing()) unstick(); }); vv.addEventListener("scroll", fix); }
+    window.addEventListener("resize", () => { if (!typing()) unstick(); });
+    window.addEventListener("scroll", () => { if (phone.matches && !typing() && (window.scrollY || window.scrollX)) { window.scrollTo(0, 0); fix(); } }, { passive: true });
+    window.addEventListener("orientationchange", () => setTimeout(settle, 300));
     document.addEventListener("focusout", () => setTimeout(settle, 80));
     document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(settle, 80); });
+    window.addEventListener("pageshow", () => setTimeout(settle, 80));
     window.addEventListener("hashchange", () => setTimeout(settle, 50));
+    unstick();
   })();
 
   $("back").addEventListener("click", () => { const h = location.hash; location.hash = h === "#/profit/costs" ? "#/profit" : SETTINGS_PAGES.includes(h) ? "#/site/more" : h.startsWith("#/site/") ? "#/site" : ""; });
