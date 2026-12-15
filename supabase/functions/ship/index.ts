@@ -4,6 +4,7 @@
 //   POST { action: "rates", inquiry_id, to, parcel }            rates for a package (parcel weight in ounces)
 //   POST { action: "buy", inquiry_id, shipment_id, rate_id }    buy the label → tracking number on the order
 //   POST { action: "track", inquiry_id, tracking, carrier? }    follow a tracking number from a label bought elsewhere
+//   POST { action: "label", id }                                the label's PNG (for printing at 4×6 on letter paper)
 //   POST { action: "refund", id }                               void an unused label (refund of the postage)
 //   POST /ship/webhook                                          EasyPost → tracker.updated (Delivered etc.)
 //
@@ -156,6 +157,16 @@ Deno.serve(async (req) => {
       if (tr.status === "delivered" && body.inquiry_id) await admin.rpc("advance_status", { p_id: body.inquiry_id, p_to: "delivered" });
       await ensureWebhook();
       return json({ ok: true, carrier: tr.carrier, status: tr.status });
+    }
+
+    // the label as a picture (PNG), so the app can print it at its true 4×6 size on letter paper
+    if (body.action === "label") {
+      const { data: s } = await admin.from("shipments").select("easypost_shipment_id").eq("id", body.id).maybeSingle();
+      if (!s?.easypost_shipment_id) return json({ error: "Label not found." }, 404);
+      const shp = await ep(`shipments/${encodeURIComponent(s.easypost_shipment_id)}`);
+      const pl = shp.postage_label ?? {};
+      const png = [pl.label_url].find((u) => u && /\.png(\?|$)/i.test(u)) ?? null;
+      return json({ png, pdf: pl.label_pdf_url ?? null });
     }
 
     if (body.action === "refund") {

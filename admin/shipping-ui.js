@@ -14,7 +14,20 @@
     .shp-rate{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin:6px 0;font-size:14px;color:var(--ink)}
     .shp-rate[aria-pressed="true"]{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
     .shp-rate .t{flex:1}.shp-rate small{display:block;color:var(--muted);font-size:12px}
-    .shp-rate b{font-size:16px}`;
+    .shp-rate b{font-size:16px}
+    .shp-lbl-prev{margin:10px auto;background:#fff;border:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.08)}
+    .shp-lbl-prev img{display:block;width:100%;height:100%;object-fit:contain}
+    #hpp-label-print{display:none}
+    @media print{
+      @page{size:letter portrait;margin:0.5in}
+      html,body{height:auto!important;overflow:visible!important;background:#fff!important}
+      body.hpp-printing-label>*:not(#hpp-label-print){display:none!important}
+      body.hpp-printing-label #hpp-label-print{display:block!important}
+      #hpp-label-print .pg{width:4in;height:6in;margin:0 auto;overflow:hidden}
+      #hpp-label-print img{display:block;width:4in;height:6in;object-fit:contain}
+      #hpp-label-print.side .pg{width:6in;height:4in;position:relative}
+      #hpp-label-print.side img{position:absolute;top:0;left:0;transform-origin:top left;transform:translateX(6in) rotate(90deg)}
+    }`;
   const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
 
   let status = null;
@@ -42,11 +55,13 @@
     box.innerHTML = `${list.length ? `<div class="shp-list">${list.map((s) => `<div class="shp-it">
         <span class="t">${esc([s.carrier, svc(s.service)].filter(Boolean).join(" "))}${s.rate ? " · " + m(s.rate) : ""}
           <small>${esc(s.tracking || "")} · ${day(s.created_at)} · ${s.status === "delivered" ? "delivered ✓" : s.status === "refunded" ? "label voided" : s.status === "in_transit" ? "in transit" : s.label_url ? "label bought" : "tracking"}</small></span>
-        ${s.label_url && s.status !== "refunded" ? `<a href="${esc(s.label_url)}" target="_blank" rel="noopener">Label</a>` : ""}
+        ${s.label_url && s.status !== "refunded" ? `<a href="${esc(s.label_url)}" data-print="${esc(s.id)}" target="_blank" rel="noopener">Print label</a>` : ""}
         ${s.label_url && s.status === "label" ? `<button class="x" data-refund="${esc(s.id)}" style="border:0;background:none;color:var(--muted);font-size:12px">Void</button>` : ""}
       </div>`).join("")}</div>` : ""}
       ${["delivered", "archived"].includes(r.status) ? "" : `<button class="tool-btn" data-ship style="margin:2px 0 8px">📦 Ship · buy a label</button>`}`;
     box.onclick = async (e) => {
+      const pr = e.target.closest("[data-print]");
+      if (pr) { e.preventDefault(); printLabel(list.find((x) => x.id === pr.dataset.print)); return; }
       const rf = e.target.closest("[data-refund]");
       if (rf) {
         if (!confirm("Void this label and get the postage refunded? Only do this if the label hasn't been used.")) return;
@@ -59,6 +74,54 @@
         if (b.disabled) return; const label = b.innerHTML; b.disabled = true; b.innerHTML = `<span class="spin" style="width:14px;height:14px;vertical-align:-2px;margin-right:8px"></span>Opening…`;
         try { await openShip(r, () => load(r, box)); } finally { b.disabled = false; b.innerHTML = label; }
       }
+    };
+  }
+
+  // ---------- print a label at its true 4×6 size on regular letter paper ----------
+  // The PDF from EasyPost is a 4×6 page, so the phone's print screen blows it up to fill the sheet.
+  // Instead print the label picture inside a letter page at exactly 4×6 inches.
+  async function printLabel(s) {
+    if (!s) return;
+    const { esc, toast } = A();
+    let png = null;
+    try { png = (await A().api.ship({ action: "label", id: s.id })).png; } catch { /* fall back to the PDF below */ }
+    if (!png) { toast("Couldn't get the label picture, opening the PDF instead"); window.open(s.label_url, "_blank", "noopener"); return; }
+    let side = localStorage.getItem("hpp-label-side") === "1";
+    const w = sheet("Print label", `
+      <div style="font-size:13px;color:var(--muted);text-align:center">Prints at the real 4 × 6 inch size on regular 8.5 × 11 paper. In the print screen, keep Paper Size on US Letter.</div>
+      <div class="mny-seg" style="display:flex;gap:8px;margin:12px 0 4px">
+        <button class="tool-btn" data-side="0" style="flex:1">Upright</button>
+        <button class="tool-btn" data-side="1" style="flex:1">Sideways, top half</button>
+      </div>
+      <div style="font-size:12px;color:var(--muted);text-align:center" data-hint></div>
+      <div class="shp-lbl-prev" data-prev><img alt="Shipping label" src="${esc(png)}"></div>
+      <button class="mny-go" data-printgo>Print</button>
+      <a href="${esc(s.label_url)}" target="_blank" rel="noopener" style="display:block;text-align:center;font-size:13px;color:var(--muted);margin-top:12px">Open the original PDF instead</a>`);
+    const draw = () => {
+      w.querySelectorAll("[data-side]").forEach((b) => { const on = (b.dataset.side === "1") === side; b.style.borderColor = on ? "var(--gold)" : ""; b.style.fontWeight = on ? "600" : ""; });
+      const pv = w.querySelector("[data-prev]"), im = pv.querySelector("img");
+      // preview: the letter page shrunk down, with the label where it will print
+      Object.assign(pv.style, { width: "170px", height: "220px", position: "relative" });
+      Object.assign(im.style, side
+        ? { position: "absolute", width: "80px", height: "120px", left: "125px", top: "10px", transformOrigin: "top left", transform: "rotate(90deg)" }
+        : { position: "absolute", width: "80px", height: "120px", left: "45px", top: "10px", transform: "none" });
+      w.querySelector("[data-hint]").textContent = side ? "Fits the top half of the sheet, or a half-sheet label." : "Upright near the top of the sheet. Cut it out and tape it on.";
+    };
+    draw();
+    w.onclick = async (e) => {
+      const b = e.target.closest("[data-side]");
+      if (b) { side = b.dataset.side === "1"; localStorage.setItem("hpp-label-side", side ? "1" : "0"); draw(); return; }
+      if (!e.target.closest("[data-printgo]")) return;
+      document.getElementById("hpp-label-print")?.remove();
+      const pp = document.createElement("div"); pp.id = "hpp-label-print"; if (side) pp.className = "side";
+      pp.innerHTML = `<div class="pg"><img alt="" src="${esc(png)}"></div>`;
+      document.body.appendChild(pp);
+      try { await pp.querySelector("img").decode(); } catch { /* print anyway */ }
+      document.body.classList.add("hpp-printing-label");
+      const done = () => { document.body.classList.remove("hpp-printing-label"); pp.remove(); window.removeEventListener("afterprint", done); };
+      window.addEventListener("afterprint", done);
+      window.print();
+      setTimeout(done, 60000);
     };
   }
 
@@ -149,9 +212,10 @@
           $("[data-out]").innerHTML = `<div class="mny-box" style="padding:14px;text-align:center;margin-top:12px">
               <div style="font-size:16px;font-weight:600">Label ready ✓</div>
               <div style="font-size:13px;color:var(--muted);margin:4px 0 12px">${esc(s.carrier)} ${esc(svc(s.service))} · tracking ${esc(s.tracking)}</div>
-              ${s.label_url ? `<a class="mny-go" style="display:block;text-decoration:none;margin-top:0" href="${esc(s.label_url)}" target="_blank" rel="noopener">Open label (PDF) to print</a>` : ""}
+              ${s.label_url ? `<a class="mny-go" data-printnew style="display:block;text-decoration:none;margin-top:0" href="${esc(s.label_url)}" target="_blank" rel="noopener">Print label</a>` : ""}
               ${r.email ? `<button class="tool-btn" data-mailtrack style="margin-top:10px">✉ Email the tracking link to ${esc((r.name || "the customer").split(" ")[0])}</button>` : ""}
             </div>`;
+          const pn = $("[data-printnew]"); if (pn) pn.onclick = (ev) => { ev.preventDefault(); printLabel(s); };
           $("[data-rates]").remove(); done && done(); A().rerender && A().rerender();
           // the label is bought: nothing to cancel any more
           w.querySelector("[data-close]").textContent = "Done";
