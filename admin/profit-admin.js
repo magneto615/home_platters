@@ -1,5 +1,5 @@
 // Profit screen (Settings → Profit): what each paid order earned after costs, and what's left after overhead.
-// Costs (blanks, stands, supplies per order, overhead, card fee) are typed in on #/profit/costs
+// Costs (blanks, stands, supplies per shipment, overhead, card fee) are typed in on #/profit/costs
 // and kept in the business_costs table (signed-in users only).
 // An order counts once it's paid in full, in the month its last payment came in.
 (() => {
@@ -120,7 +120,7 @@
     for (const p of data.payments) (pays[p.inquiry_id] = pays[p.inquiry_id] || []).push(p);
     for (const i of data.invoices) (invs[i.inquiry_id] = invs[i.inquiry_id] || []).push(i);
     for (const s of data.shipments) if (s.inquiry_id) (ships[s.inquiry_id] = ships[s.inquiry_id] || []).push(s);
-    const supplies = c.supplies.reduce((a, x) => a + num(x.amount), 0);
+    const perShip = c.supplies.reduce((a, x) => a + num(x.amount), 0);   // box, card… for each shipment
     const done = [], open = [];
     for (const o of data.orders) {
       const ps = pays[o.id]; if (!ps || !ps.length) continue;
@@ -165,8 +165,11 @@
       const owed = iv.length ? invoicedTotal(iv) : 0;
       const check = [plateCheck(o, iv), owed > 0 && paid > owed + 0.5 ? `paid ${m(paid - owed)} more than invoiced, check for a double payment` : ""].filter(Boolean).join(" · ");
       const sales = r2(paid - tax - shipIn);
+      // one set of supplies per shipping label bought (voided ones left out); one set if there's no label
+      const shipments = Math.max(1, (ships[o.id] || []).filter((s) => s.status !== "refunded" && Number(s.rate) > 0).length);
+      const supplies = r2(perShip * shipments);
       const costs = r2(blank + stand + supplies + ship - shipIn + card);   // shipping: label cost less what the customer paid for it
-      done.push({ o, pieces, paid, tax, sales, blank, stand, supplies, ship, shipIn, card, costs, profit: r2(sales - costs), last: new Date(last), missing, noLabel, check });
+      done.push({ o, pieces, shipments, paid, tax, sales, blank, stand, supplies, ship, shipIn, card, costs, profit: r2(sales - costs), last: new Date(last), missing, noLabel, check });
     }
     return { done, open };
   }
@@ -257,7 +260,7 @@
           <h3>Breakdown</h3>
           ${line("Sales", m(sales), "", `${inP.length} paid order${inP.length === 1 ? "" : "s"}: platters &amp; stands, without shipping or sales tax`)}
           ${line("Blanks &amp; stands", "−" + m(blanks), "minus")}
-          ${line("Supplies", "−" + m(supplies), "minus", c.supplies.length ? `${m(c.supplies.reduce((a, x) => a + num(x.amount), 0))} per order` : "")}
+          ${line("Supplies", "−" + m(supplies), "minus", c.supplies.length ? `${m(c.supplies.reduce((a, x) => a + num(x.amount), 0))} per shipment` : "")}
           ${line("Shipping", (shipNet < 0 ? "−" : "+") + m(Math.abs(shipNet)), "minus", `Customers paid ${m(shipIn)} · labels cost ${m(ship)}`)}
           ${line("Card fees", "−" + m(card), "minus", `${Number(c.card_pct) || 0}% + ${m(Number(c.card_fixed) || 0)} per card payment`)}
           ${line("Overhead", "−" + m(ovh.total), "minus", ovh.items.map((x) => `${esc(x.label || "Other")} ${m(x.amount)}`).join(" · "))}
@@ -269,7 +272,7 @@
         <div class="pf-card">
           <h3>Orders</h3>
           ${inP.length ? `<table class="pf-table"><thead><tr><th>Order</th><th>Sales</th><th>Costs</th><th>Profit</th></tr></thead><tbody>
-            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}${x.check ? ` · <span class="pf-neg">${esc(x.check)}</span>` : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) : "", x.ship || x.shipIn ? `shipping charged ${m(x.shipIn)}, label ${x.noLabel ? "not in the app (counted the same)" : m(x.ship)}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
+            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}${x.check ? ` · <span class="pf-neg">${esc(x.check)}</span>` : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) + (x.shipments > 1 ? ` (${x.shipments} shipments)` : "") : "", x.ship || x.shipIn ? `shipping charged ${m(x.shipIn)}, label ${x.noLabel ? "not in the app (counted the same)" : m(x.ship)}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
               <td>${m(x.sales)}</td><td>${m(x.costs)}</td>
               <td class="${x.profit < 0 ? "pf-neg" : ""}">${m(x.profit)}</td></tr>`).join("")}
             </tbody></table>` : `<div class="pf-empty">No orders paid in full in this period.</div>`}
@@ -329,14 +332,14 @@
         <div class="section-title">Stands</div>
         <div class="section">${standNames().map((n) => prodRow(n, "addons")).join("") || `<div class="pf-empty">No stands yet.</div>`}</div>
 
-        <div class="section-title">Supplies for every order</div>
+        <div class="section-title">Supplies for every shipment</div>
         <div class="section" data-list="supplies">
           ${c.supplies.map((x, i) => `<div class="pf-cost-row"><input class="lbl" data-sup="${i}" data-k="label" value="${val(x.label)}" placeholder="e.g. Paint &amp; varnish" aria-label="What">
             <input class="amt" inputmode="decimal" data-sup="${i}" data-k="amount" value="${val(x.amount)}" placeholder="$0" aria-label="Cost per order">
             <button type="button" class="rm" data-rm-sup="${i}" aria-label="Remove">✕</button></div>`).join("")}
           <button type="button" class="pf-add" data-add-sup>+ Add a supply</button>
         </div>
-        <p class="site-note">Paint, varnish, box, bubble wrap, tissue, thank-you card. A rough cost per piece is fine.</p>
+        <p class="site-note">Box, bubble wrap, tissue, thank-you card. Counted once for each shipping label bought, or once for an order with no label.</p>
 
         <div class="section-title">Overhead</div>
         <div class="section">
