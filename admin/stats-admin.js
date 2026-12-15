@@ -187,7 +187,7 @@
         <p class="st-note">No cookies or personal data are collected. Visits from phones and computers where the Orders app is used aren't counted. Stats began Nov 28, 2026.</p>
       </div>`;
     updateLink();
-    window.scrollTo(0, 0);
+    (window.HPP_SCROLL_TOP || (() => window.scrollTo(0, 0)))();
   }
 
   $("view").addEventListener("click", async (e) => {

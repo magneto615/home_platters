@@ -456,7 +456,7 @@ Eleni`;
         <div class="form-actions"><button class="btn" type="submit">Save</button></div>
         ${!isNew && kind !== "settings" ? `<button type="button" class="link-btn danger" data-delete>Delete</button>` : ""}
       </form>`;
-    window.scrollTo(0, 0);
+    (window.HPP_SCROLL_TOP || (() => window.scrollTo(0, 0)))();
   }
 
   async function submitForm(form) {
@@ -549,7 +549,7 @@ Eleni`;
         </form>
         <p class="site-note">They'll get an email from Supabase Auth to choose a password (check spam). The link expires after 24 hours.</p>
       </div>`;
-    window.scrollTo(0, 0);
+    (window.HPP_SCROLL_TOP || (() => window.scrollTo(0, 0)))();
   }
 
   async function invite(email, btn) {
@@ -569,7 +569,7 @@ Eleni`;
         </div>
         <div class="form-actions"><button class="btn" type="submit">Save password</button></div>
       </form>`;
-    window.scrollTo(0, 0);
+    (window.HPP_SCROLL_TOP || (() => window.scrollTo(0, 0)))();
   }
 
   // ---------- email (Gmail) & auto-reply ----------
@@ -659,7 +659,7 @@ Eleni`;
       </form>`;
     const ta = view().querySelector('[name="auto_reply_body"]'); if (ta) ta.style.minHeight = "220px";
     const rb = view().querySelector('[name="review_body"]'); if (rb) rb.style.minHeight = "200px";
-    window.scrollTo(0, 0);
+    (window.HPP_SCROLL_TOP || (() => window.scrollTo(0, 0)))();
   }
 
   // ---------- routing ----------
