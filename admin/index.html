@@ -94,14 +94,13 @@
   .seg button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
   .ship-how { display: flex; width: 100%; margin: 2px 0 12px; }
   .seg.ship-how button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; font-size: 14px; }
-  .piece.many { border-bottom: 1px dashed var(--line); padding-top: 10px; }
-  .piece.many:first-child { padding-top: 4px; }
+  .piece.many { padding-top: 10px; }
   .piece-msg { align-items: flex-start; }
   .piece-msg .k { padding-top: 4px; }
   .piece-msg textarea { resize: none; line-height: 1.35; white-space: pre-wrap; }
   .piece-hd { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
   .piece-del { border: 0; background: none; color: var(--muted); font-size: 12px; margin-left: 10px; cursor: pointer; }
-  .piece-add { border: 0; background: none; padding: 0; color: var(--gold); font-weight: 600; font-size: 14px; cursor: pointer; }
+  .tool-btn.piece-add { color: var(--gold); margin: -4px 0 14px; }
   .ship-done { text-align: center; font-weight: 600; color: var(--st-delivered); margin: 4px 0 12px; }
   .pv-open { font-size: 13px; color: var(--ink); text-decoration-color: var(--gold); white-space: nowrap; }
   .pv-stage { position: relative; overflow: hidden; background: #E9E5DF; display: flex; justify-content: center; border-top: 1px solid var(--line); }
@@ -549,7 +548,7 @@
   function piecesRows(r, mapAct) {
     const ps = piecesOf(r), many = ps.length > 1;
     const mapOf = (a) => (a ? mapAct("https://maps.apple.com/?q=" + encodeURIComponent(a)) : "");
-    return ps.map((p, i) => `<div class="piece${many ? " many" : ""}">
+    return ps.map((p, i) => `<div class="section piece${many ? " many" : ""}">
         ${many ? `<div class="piece-hd"><b>Plate ${i + 1}</b><button type="button" class="piece-del" data-delpiece="${i}">Remove</button></div>` : ""}
         <div class="row"><span class="k">Size</span>${pieceSelect("platter", i, p.platter)}</div>
         <div class="row"><span class="k">Stand</span>${pieceSelect("stand", i, p.stand)}</div>
@@ -558,7 +557,7 @@
               ${mapOf(r.address)}<div class="sugg" data-sugg="address"></div></div>`
           : `<div class="row"><span class="k">House address</span><input class="row-input" data-pf="address" data-pi="${i}" autocomplete="off" placeholder="Add address" value="${esc(p.address ?? "")}">${mapOf(p.address)}</div>`}
         <div class="row piece-msg"><span class="k">Message</span><textarea class="row-input" data-pf="message" data-pi="${i}" rows="${Math.max(1, String(p.message || "").split("\n").length)}" placeholder="Wording to paint, e.g. The Smiths">${esc(p.message ?? "")}</textarea></div>
-      </div>`).join("") + `<div class="row"><button type="button" class="piece-add" data-addpiece>+ Add another plate</button></div>`;
+      </div>`).join("") + `<button type="button" class="tool-btn piece-add" data-addpiece>+ Add another plate</button>`;
   }
   const platterChoices = () => (liveChoices && liveChoices.platters.length ? liveChoices.platters : PLATTERS);
   const standChoices = () => (liveChoices && liveChoices.stands.length ? liveChoices.stands : STANDS).concat(["none"]);
@@ -1797,9 +1796,7 @@
           </div>
 
           <div class="section-title">${piecesOf(r).length > 1 ? `Plates (${piecesOf(r).length})` : "Plate"}</div>
-          <div class="section">
-            ${piecesRows(r, mapAct)}
-          </div>
+          ${piecesRows(r, mapAct)}
 
           ${r.message ? `<div class="section-title">Message</div><div class="section"><div class="msg">${esc(r.message)}</div></div>` : ""}
 
