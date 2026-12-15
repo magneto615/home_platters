@@ -52,6 +52,11 @@ Order statuses: **New → Invoiced → Painting → Shipped → Delivered** (+ A
 an invoice is created → Invoiced; a payment is recorded → Painting; a tracking number is added →
 Shipped; the EasyPost tracker reports delivery or "Mark hand-delivered" is tapped → Delivered.
 
+Each order's **Shipping** tab starts with a **Ship it / Hand deliver** switch (saved in `inquiries.delivery`,
+`ship` or `hand`; empty means ship). Hand deliver hides the label and tracking fields, shows the delivery
+address with a Directions link, and a **Mark hand-delivered** button that sets the order to Delivered and
+adds a dated note.
+
 ## How an inquiry flows
 
 1. A customer sends the contact form on the website.

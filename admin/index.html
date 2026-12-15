@@ -92,6 +92,9 @@
     display: inline-flex; align-items: center; gap: 6px; }
   .seg button svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .seg button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .ship-how { display: flex; width: 100%; margin: 2px 0 12px; }
+  .seg.ship-how button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; font-size: 14px; }
+  .ship-done { text-align: center; font-weight: 600; color: var(--st-delivered); margin: 4px 0 12px; }
   .pv-open { font-size: 13px; color: var(--ink); text-decoration-color: var(--gold); white-space: nowrap; }
   .pv-stage { position: relative; overflow: hidden; background: #E9E5DF; display: flex; justify-content: center; border-top: 1px solid var(--line); }
   .pv-stage.desktop { justify-content: flex-start; }
@@ -718,7 +721,7 @@
       },
       async list() {
         const { data, error } = await sb.from("inquiries")
-          .select("id,created_at,updated_at,source,name,email,phone,address,ship_address,platter,stand,message,photos,status,is_read,price,tracking,notes,email_unread,last_email_at,came_from")
+          .select("id,created_at,updated_at,source,name,email,phone,address,ship_address,platter,stand,message,photos,status,is_read,price,tracking,delivery,notes,email_unread,last_email_at,came_from")
           .order("created_at", { ascending: false }).limit(1000);
         if (error) throw error;
         // payment summary per order (labels on the order cards); optional, so the list still loads without it
@@ -1432,7 +1435,15 @@
       const id = route(); if (!id || !confirm("Mark this order as hand-delivered?")) return;
       const r = rows.find((x) => x.id === id);
       const note = `Hand-delivered ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
-      if (await save(id, { status: "delivered", notes: r && r.notes ? `${r.notes}\n${note}` : note }, "Marked delivered")) renderDetail(id);
+      if (await save(id, { status: "delivered", delivery: "hand", notes: r && r.notes ? `${r.notes}\n${note}` : note }, "Marked delivered")) renderDetail(id);
+      return;
+    }
+
+    const dv = e.target.closest("[data-delivery]");
+    if (dv) {
+      const id = route(), r = rows.find((x) => x.id === id); if (!r) return;
+      const v = dv.dataset.delivery; if ((r.delivery === "hand") === (v === "hand")) return;
+      if (await save(id, { delivery: v }, v === "hand" ? "Set to hand delivery" : "Set to shipping")) renderDetail(id);
       return;
     }
 
@@ -1689,6 +1700,7 @@
     const shipMap = r.ship_address ? "https://maps.apple.com/?q=" + encodeURIComponent(r.ship_address) : null;
     const mapAct = (u) => `<a class="row-act" href="${esc(u)}" target="_blank" rel="noopener" aria-label="Open in Maps"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></a>`;
     const track = r.tracking ? trackUrl(r.tracking) : null;
+    const hand = r.delivery === "hand";
     const flow = STATUSES.filter((s) => s.id !== "archived");
     const idx = flow.findIndex((s) => s.id === r.status);
     const canReview = r.status === "delivered" && !!r.email;
@@ -1756,15 +1768,21 @@
         </div>
 
         <div class="dpane" data-dpane="shipping" ${detailTab === "shipping" ? "" : "hidden"}>
-          <div id="ship-box"></div>
-          <div class="section">
-            <label class="field"><span>Shipping address</span>
-              <input class="input" data-field="ship_address" autocomplete="off" placeholder="${esc(r.address ? "Same as house: " + r.address : "Where should it ship?")}" value="${esc(r.ship_address ?? "")}"></label>
-            <div class="sugg" data-sugg="ship_address" style="margin:-4px 0 10px"></div>
-            <label class="field"><span>Tracking number${track ? ` · <a href="${esc(track)}" target="_blank" rel="noopener">Track it</a>` : ""}</span>
-              <input class="input" data-field="tracking" placeholder="Bought a label elsewhere? Paste the number" value="${esc(r.tracking ?? "")}"></label>
+          <div class="seg ship-how" role="radiogroup" aria-label="How it gets there">
+            <button type="button" role="radio" data-delivery="ship" aria-selected="${!hand}" aria-checked="${!hand}">📦 Ship it</button>
+            <button type="button" role="radio" data-delivery="hand" aria-selected="${hand}" aria-checked="${hand}">🤝 Hand deliver</button>
           </div>
-          ${!["delivered", "archived"].includes(r.status) ? `<button class="tool-btn" data-handdeliver style="margin:4px 0 12px">🤝 Mark hand-delivered</button>` : ""}
+          ${hand ? "" : `<div id="ship-box"></div>`}
+          <div class="section">
+            <label class="field"><span>${hand ? "Delivery address" : "Shipping address"}${hand && (r.ship_address || r.address) ? ` · <a href="${esc("https://maps.apple.com/?q=" + encodeURIComponent(r.ship_address || r.address))}" target="_blank" rel="noopener">Directions</a>` : ""}</span>
+              <input class="input" data-field="ship_address" autocomplete="off" placeholder="${esc(r.address ? "Same as house: " + r.address : hand ? "Where are you dropping it off?" : "Where should it ship?")}" value="${esc(r.ship_address ?? "")}"></label>
+            <div class="sugg" data-sugg="ship_address" style="margin:-4px 0 10px"></div>
+            ${hand ? "" : `<label class="field"><span>Tracking number${track ? ` · <a href="${esc(track)}" target="_blank" rel="noopener">Track it</a>` : ""}</span>
+              <input class="input" data-field="tracking" placeholder="Bought a label elsewhere? Paste the number" value="${esc(r.tracking ?? "")}"></label>`}
+          </div>
+          ${hand ? (["delivered", "archived"].includes(r.status)
+            ? `<div class="ship-done">Hand-delivered ✓</div>`
+            : `<button class="tool-btn" data-handdeliver style="margin:4px 0 12px">🤝 Mark hand-delivered</button>`) : ""}
         </div>
       </div>`;
     window.scrollTo(0, keepY);

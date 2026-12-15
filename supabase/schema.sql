@@ -75,3 +75,6 @@ alter table public.inquiries add column if not exists ship_address text;
 -- Contact-form spam guard: salted hash of the sender's IP (never the IP itself), to limit repeat senders
 alter table public.inquiries add column if not exists client_hash text;
 create index if not exists inquiries_client_hash_idx on public.inquiries (client_hash, created_at desc);
+
+-- How the order gets to the customer: 'ship' (label / tracking) or 'hand' (hand-delivered). Empty means ship.
+alter table public.inquiries add column if not exists delivery text check (delivery in ('ship','hand'));
