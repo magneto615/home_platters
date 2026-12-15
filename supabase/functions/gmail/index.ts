@@ -252,7 +252,8 @@ function fillTemplate(t: string, inq: Dict) {
   return t
     .replace(/\{first_name\}/g, niceFirstName(inq.name))
     .replace(/\{name\}/g, (inq.name ?? "").trim() || "there")
-    .replace(/\{platter\}/g, PLATTERS[inq.platter] ?? inq.platter ?? "platter");
+    // an order with several plates (its Plates list) reads "your platters"
+    .replace(/\{platter\}/g, Array.isArray(inq.pieces) && inq.pieces.length > 1 ? "platters" : PLATTERS[inq.platter] ?? inq.platter ?? "platter");
 }
 
 // ---------- background: mailbox check & auto-reply ----------
@@ -440,7 +441,7 @@ async function sendBackup(to?: string) {
   }
   const day = new Date().toISOString().slice(0, 10);
   const orders = [...data.inquiries].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-  const cols = ["created_at", "status", "name", "email", "phone", "address", "platter", "stand", "price", "tracking", "message", "notes", "source", "photos", "id"];
+  const cols = ["created_at", "status", "name", "email", "phone", "address", "platter", "stand", "pieces", "ship_address", "delivery", "price", "tracking", "message", "notes", "source", "photos", "id"];
   const csv = "﻿" + [cols.join(","), ...orders.map((r) => cols.map((c) => csvCell(c === "platter" ? (PLATTERS[r[c]] ?? r[c]) : r[c])).join(","))].join("\r\n");
   const json = JSON.stringify({ exported_at: new Date().toISOString(), note: "Home Painted Platters backup. Photos are stored in the app; 'photos' lists them.", ...data }, null, 2);
   const counts: Record<string, number> = {};
@@ -778,7 +779,7 @@ Deno.serve(async (req) => {
         const s = await settings();
         const link = String(s.review_link ?? "").trim();
         if (!/^https:\/\//.test(link)) return json({ error: "Add your Google review link first (Edit Website → Email & auto-reply)." }, 400);
-        const { data: inq } = await admin.from("inquiries").select("id,email,name,platter").eq("id", body.inquiry_id).maybeSingle();
+        const { data: inq } = await admin.from("inquiries").select("id,email,name,platter,pieces").eq("id", body.inquiry_id).maybeSingle();
         if (!inq?.email) return json({ error: "This order has no email address." }, 400);
         const first = niceFirstName(inq.name);
         const text = fillTemplate(String(s.review_body || DEFAULT_REVIEW_BODY), inq);

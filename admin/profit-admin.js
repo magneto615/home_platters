@@ -72,6 +72,48 @@
   const addMonths = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1);
   const shortDay = (d) => new Date(d).toLocaleDateString([], { month: "short", day: "numeric" });
 
+  // ---------- plates vs invoices ----------
+  const plates = (o) => (Array.isArray(o.pieces) && o.pieces.length ? o.pieces : [{ platter: o.platter, stand: o.stand }]);
+  // a platter name or invoice line → its shape: "9", "11", "oval", "rect", "wavy" (null if it isn't a platter)
+  const shapeOf = (t) => {
+    const s = String(t || "").toLowerCase();
+    if (/stand|ship|tax|discount|fee|deposit|balance/.test(s)) return null;
+    if (/oval/.test(s)) return "oval"; if (/rect/.test(s)) return "rect"; if (/wav/.test(s)) return "wavy";
+    if (/(^|[^\d$.])11(?!\d)/.test(s) && !/x\s*11|11\s*x/.test(s)) return "11";
+    if (/(^|[^\d$.])9(?!\d)/.test(s)) return "9";
+    return /plate|platter/.test(s) ? "?" : null;
+  };
+  const SHAPE_NAME = { 9: '9" plate', 11: '11" plate', oval: "oval", rect: "rectangle", wavy: "wavy", "?": "platter" };
+  // the plates the invoices charged for. A final invoice made in the app repeats the deposit invoice's lines,
+  // so only the latest app invoice counts; invoices made in Stripe itself are each their own charge.
+  function invoicedShapes(iv) {
+    const app = iv.filter((i) => i.source !== "stripe"), list = iv.filter((i) => i.source === "stripe").concat(app.length ? [app[app.length - 1]] : []);
+    const out = [];
+    for (const inv of list) for (const l of Array.isArray(inv.items) ? inv.items : []) {
+      const sh = shapeOf(l.label), amt = Number(l.amount) || 0; if (!sh || amt <= 0) continue;
+      const x = String(l.label).match(/[×x]\s*(\d+)\s*$/);
+      const prod = data.products.find((p) => shapeOf(p.name) === sh), unit = prod ? Number(prod.price) : 0;
+      const n = x ? Number(x[1]) : unit > 0 ? Math.max(1, Math.floor(amt / unit + 0.25)) : 1;
+      for (let k = 0; k < n; k++) out.push(sh);
+    }
+    return out;
+  }
+  // what the order's invoices ask for in all (same rule: Stripe invoices each count, plus the latest app invoice)
+  function invoicedTotal(iv) {
+    const app = iv.filter((i) => i.source !== "stripe");
+    return r2(iv.filter((i) => i.source === "stripe").concat(app.length ? [app[app.length - 1]] : []).reduce((a, i) => a + (Number(i.total) || 0), 0));
+  }
+  // a short warning when the order's plates and what was invoiced don't match (count or sizes)
+  function plateCheck(o, iv) {
+    const inv = invoicedShapes(iv); if (!inv.length) return "";
+    const mine = plates(o).flatMap((p) => Array(Math.max(1, Number(p.qty) || 1)).fill(shapeOf(p.platter) || "?"));
+    if (inv.length !== mine.length) return `invoice has ${inv.length} plate${inv.length === 1 ? "" : "s"}, order has ${mine.length}`;
+    const a = mine.slice().sort().join(), b = inv.slice().sort().join();
+    if (a === b || inv.includes("?") || mine.includes("?")) return "";
+    const extra = inv.filter((x) => { const i = mine.indexOf(x); if (i < 0) return true; mine.splice(i, 1); return false; });
+    return `invoice says ${extra.map((x) => SHAPE_NAME[x]).join(", ")}`;
+  }
+
   // ---------- the numbers ----------
   function orderBreakdown(c) {
     const pays = {}, invs = {}, ships = {};
@@ -107,31 +149,24 @@
       }
       tax = r2(tax); shipIn = r2(shipIn);
       const card = r2(ps.filter((p) => p.method === "stripe").reduce((a, p) => a + Number(p.amount) * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0), 0));
-      const ship = r2((ships[o.id] || []).filter((s) => s.status !== "refunded" && Number(s.rate) > 0).reduce((a, s) => a + Number(s.rate), 0));
+      const shipBought = r2((ships[o.id] || []).filter((s) => s.status !== "refunded" && Number(s.rate) > 0).reduce((a, s) => a + Number(s.rate), 0));
       const isSet = (map, k) => map[k] != null && map[k] !== "";
-      let pieces, blank, stand, missing;
-      if (Array.isArray(o.pieces) && o.pieces.length) {
-        // the order lists its pieces: count them exactly
-        pieces = 0; blank = 0; stand = 0; missing = false;
-        for (const pc of o.pieces) {
-          const q = Math.max(1, Number(pc.qty) || 1), sn = pc.stand && pc.stand !== "none" ? pc.stand : null;
-          pieces += q; blank += num(c.products[pc.platter]) * q; stand += sn ? num(c.addons[sn]) * q : 0;
-          if (!pc.platter || !isSet(c.products, pc.platter) || (sn && !isSet(c.addons, sn))) missing = true;
-        }
-        blank = r2(blank); stand = r2(stand);
-      } else {
-        const standName = o.stand && o.stand !== "none" ? o.stand : null;
-        stand = standName ? num(c.addons[standName]) : 0;
-        // no pieces list: estimate how many pieces from what was paid (e.g. 4 plates on one invoice)
-        const unit = priceOf(o.platter), standPrice = standName ? Number((data.addons.find((a) => a.name === standName) || {}).price) || 0 : 0;
-        const goods = paid - tax - shipIn;
-        pieces = unit > 0 ? Math.max(1, Math.round((goods - standPrice) / unit)) : 1;
-        blank = r2(num(c.products[o.platter]) * pieces);
-        missing = (!o.platter || !isSet(c.products, o.platter)) || (standName && !isSet(c.addons, standName));
+      let pieces = 0, blank = 0, stand = 0, missing = false;
+      // the order's plates (an order with no plates list is one plate), each counted exactly
+      for (const pc of plates(o)) {
+        const q = Math.max(1, Number(pc.qty) || 1), sn = pc.stand && pc.stand !== "none" ? pc.stand : null;
+        pieces += q; blank += num(c.products[pc.platter]) * q; stand += sn ? num(c.addons[sn]) * q : 0;
+        if (!pc.platter || !isSet(c.products, pc.platter) || (sn && !isSet(c.addons, sn))) missing = true;
       }
+      blank = r2(blank); stand = r2(stand);
+      // shipping charged but no label bought in the app (e.g. paid at the post office): count the label at what the customer paid
+      let ship = shipBought, noLabel = false;
+      if (!(ships[o.id] || []).some((s) => s.status !== "refunded" && Number(s.rate) > 0) && shipIn > 0) { ship = shipIn; noLabel = true; }
+      const owed = iv.length ? invoicedTotal(iv) : 0;
+      const check = [plateCheck(o, iv), owed > 0 && paid > owed + 0.5 ? `paid ${m(paid - owed)} more than invoiced, check for a double payment` : ""].filter(Boolean).join(" · ");
       const sales = r2(paid - tax - shipIn);
       const costs = r2(blank + stand + supplies + ship - shipIn + card);   // shipping: label cost less what the customer paid for it
-      done.push({ o, pieces, paid, tax, sales, blank, stand, supplies, ship, shipIn, card, costs, profit: r2(sales - costs), last: new Date(last), missing });
+      done.push({ o, pieces, paid, tax, sales, blank, stand, supplies, ship, shipIn, card, costs, profit: r2(sales - costs), last: new Date(last), missing, noLabel, check });
     }
     return { done, open };
   }
@@ -234,11 +269,11 @@
         <div class="pf-card">
           <h3>Orders</h3>
           ${inP.length ? `<table class="pf-table"><thead><tr><th>Order</th><th>Sales</th><th>Costs</th><th>Profit</th></tr></thead><tbody>
-            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) : "", x.ship || x.shipIn ? `shipping charged ${m(x.shipIn)}, label ${m(x.ship)}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
+            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}${x.check ? ` · <span class="pf-neg">${esc(x.check)}</span>` : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) : "", x.ship || x.shipIn ? `shipping charged ${m(x.shipIn)}, label ${x.noLabel ? "not in the app (counted the same)" : m(x.ship)}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
               <td>${m(x.sales)}</td><td>${m(x.costs)}</td>
               <td class="${x.profit < 0 ? "pf-neg" : ""}">${m(x.profit)}</td></tr>`).join("")}
             </tbody></table>` : `<div class="pf-empty">No orders paid in full in this period.</div>`}
-          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Costs include the label, less the shipping the customer paid. An order with a pieces list counts each piece. Without one, when its sales are about two or more times its platter's price, it's counted as that many pieces. Overhead isn't split across orders; it comes off the total.</p>
+          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Costs include the label, less the shipping the customer paid. Each plate on the order's Plates list is counted. If its invoices charged for a different number or size of plates, the order is marked in red so you can fix the Plates list. It's also marked when more was paid than the invoices asked for, which usually means a payment was recorded twice. When shipping was charged but no label was bought in the app, the label is counted at what the customer paid. Overhead isn't split across orders; it comes off the total.</p>
         </div>
 
         <div class="pf-card">

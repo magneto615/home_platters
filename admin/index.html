@@ -515,7 +515,10 @@
   const piecesText = (r) => {
     const ps = piecesOf(r);
     if (ps.length <= 1 && !(ps[0] && Number(ps[0].qty) > 1)) return platterLabel(r.platter);
-    return ps.map((p) => (Number(p.qty) > 1 ? p.qty + " × " : "") + (platterLabel(p.platter) || "Platter")).join(" + ");
+    // same sizes grouped: "4 × 9" Plate", "15" x 11" Oval + 15" x 11" Rectangle"
+    const n = new Map();
+    ps.forEach((p) => { const k = platterLabel(p.platter) || "Platter"; n.set(k, (n.get(k) || 0) + Math.max(1, Number(p.qty) || 1)); });
+    return [...n].map(([k, q]) => (q > 1 ? q + " × " : "") + k).join(" + ");
   };
   // payment label on order cards: Paid / Part paid $x of $y / Invoice sent / Unpaid
   // payment label on every order card (cash, card and Stripe payments all count):
@@ -887,7 +890,7 @@
         // demo: Linda (cash) and Tom (card, with tax and a label) are paid in full; Dan has paid a deposit
         const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
         return {
-          orders: rows.map(({ id, name, platter, stand, status }) => ({ id, name, platter, stand, status })),
+          orders: rows.map(({ id, name, platter, stand, pieces, status }) => ({ id, name, platter, stand, pieces, status })),
           payments: [{ inquiry_id: "d3", amount: 75, method: "stripe", paid_at: day(3) }, { inquiry_id: "d4", amount: 120, method: "cash", paid_at: day(8) },
             { inquiry_id: "d5", invoice_id: "i-d5", amount: 98.55, method: "stripe", paid_at: day(30) }, { inquiry_id: "d5", invoice_id: "i-d5", amount: 98.55, method: "stripe", paid_at: day(2) },
             ...demoMoney.payments.map((p) => ({ inquiry_id: p.inquiry_id, invoice_id: p.invoice_id, amount: p.amount, method: p.method, paid_at: p.paid_at }))],
@@ -1139,7 +1142,7 @@
   // ---------- list ----------
   function renderList() {
     const q = query.trim().toLowerCase();
-    const searchable = (r) => [r.name, r.email, r.phone, r.address, r.ship_address, r.message, r.notes, piecesText(r), r.tracking].join(" ").toLowerCase();
+    const searchable = (r) => [r.name, r.email, r.phone, r.address, r.ship_address, r.message, r.notes, piecesText(r), r.tracking, ...(Array.isArray(r.pieces) ? r.pieces.flatMap((p) => [p.address, p.message]) : [])].join(" ").toLowerCase();
     $("tabs").innerHTML = TABS.map((t) => {
       const n = rows.filter(t.match).length;
       return `<button class="tab" role="tab" data-tab="${t.id}" aria-selected="${t.id === tab}">${esc(t.label)}${t.id !== "all" && n ? `<span class="count">${n}</span>` : ""}</button>`;

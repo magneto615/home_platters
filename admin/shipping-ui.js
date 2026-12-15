@@ -74,6 +74,7 @@
     const [stt, ss] = await Promise.all([shipStatus(), A().api.siteList("site_settings").then((x) => x[0] || {}).catch(() => ({}))]);
     const presets = Array.isArray(ss.box_presets) && ss.box_presets.length ? ss.box_presets : [];
     // several pieces: the biggest box, and the weight of every piece and stand added up
+    r = (A().rows && A().rows().find((x) => x.id === r.id)) || r;   // the order as it is now (plates may have changed)
     const sLb = (st) => (/large/i.test(st || "") ? 1 : /small/i.test(st || "") ? 0.5 : 0);
     const pcs = (A().piecesOf ? A().piecesOf(r) : []).map((p) => ({ ...p, q: Math.max(1, Number(p.qty) || 1), pre: presetFor({ platter: p.platter }, presets) }));
     const vol = (p) => (Number(p.length) || 0) * (Number(p.width) || 0) * (Number(p.height) || 0);
@@ -81,7 +82,6 @@
     const total = pcs.reduce((a, p) => a + (Number(p.pre.weight_lb) || 0) * p.q + sLb(p.stand) * p.q, 0);
     const standLb = pcs.length > 1 || (pcs[0] && pcs[0].q > 1) ? Math.max(0, total - (Number(pre.weight_lb) || 0)) : sLb(r.stand);
     // the shipping address if there is one, otherwise the house address
-    r = (A().rows && A().rows().find((x) => x.id === r.id)) || r;
     const a = parseAddress(r.ship_address || r.address);
     const f = (k, label, val, cls = "", attrs = "") => `<label class="mny-field ${cls}">${label}<input data-f="${k}" value="${esc(val ?? "")}" ${attrs}></label>`;
     const w = sheet("Ship order", `
