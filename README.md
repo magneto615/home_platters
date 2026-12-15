@@ -57,12 +57,13 @@ Each order's **Shipping** tab starts with a **Ship it / Hand deliver** switch (s
 address with a Directions link, and a **Mark hand-delivered** button that sets the order to Delivered and
 adds a dated note.
 
-**Orders with several platters.** The Order tab lists the order's pieces: a platter, a stand and "How many" for
-each, plus "+ Add a different platter". With more than one piece (or more than one of the same) they're saved in
-`inquiries.pieces` (`[{platter, stand, qty}]`); `platter` / `stand` always mirror the first piece, so a plain
-one-platter order keeps `pieces` empty. New invoices start with one line per piece (price × quantity), the
-Ship screen picks the biggest box and adds up the weight, and Profit counts each piece's blank and stand cost
-exactly. Orders without a pieces list still have their piece count estimated from what was paid.
+**Order tab layout.** A **Customer** section (Came from, Email, Phone, Shipping address) and a **Plate / Plates**
+section. Each plate has its own Size, Stand and House address (the house painted on it); "+ Add another plate"
+adds one. An order never has two identical plates, so there's no quantity. With more than one plate they're saved
+in `inquiries.pieces` (`[{platter, stand, address}]`); `platter` / `stand` / `address` always mirror plate 1, so a
+one-plate order keeps `pieces` empty. New invoices start with one line per plate, the Ship screen picks the biggest
+box and adds up the weight, and Profit counts each plate's blank and stand cost exactly. Orders without a plates
+list still have their piece count estimated from what was paid.
 
 ## How an inquiry flows
 

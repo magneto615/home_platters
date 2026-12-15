@@ -79,6 +79,6 @@ create index if not exists inquiries_client_hash_idx on public.inquiries (client
 -- How the order gets to the customer: 'ship' (label / tracking) or 'hand' (hand-delivered). Empty means ship.
 alter table public.inquiries add column if not exists delivery text check (delivery in ('ship','hand'));
 
--- Orders with more than one platter: [{ "platter": "9\" Plate", "stand": "Small Plate Stand", "qty": 2 }, ...].
--- Empty means one piece, taken from platter / stand. platter / stand always mirror the first piece.
+-- Orders with more than one plate: [{ "platter": "9\" Plate", "stand": "Small Plate Stand", "address": "house painted on it" }, ...].
+-- Empty means one plate, taken from platter / stand / address, which always mirror plate 1.
 alter table public.inquiries add column if not exists pieces jsonb check (pieces is null or jsonb_typeof(pieces) = 'array');
