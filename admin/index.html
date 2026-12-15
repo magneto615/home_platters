@@ -906,7 +906,7 @@
       async ship(body) {
         await new Promise((r) => setTimeout(r, 300));
         if (body.action === "status") return { connected: true, test: true };
-        if (body.action === "label") return { png: "/images/smiths.jpg", pdf: null };
+        if (body.action === "letter") return { url: "/images/smiths.jpg" };
         if (body.action === "rates") return { shipment_id: "shp_demo", to_verified: true, rates: [
           { id: "r1", carrier: "USPS", service: "GroundAdvantage", rate: 11.42, retail: 14.75, days: 4 },
           { id: "r2", carrier: "USPS", service: "Priority", rate: 14.85, retail: 19.95, days: 2 },

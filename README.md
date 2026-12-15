@@ -156,7 +156,7 @@ myaccount.google.com → Security → Third-party apps (signed in as order@).
 **Card payments (Stripe)** — Edit Website → General → **Card payments**: connection status, sales-tax
 rate and label, sync Stripe invoices, attach unmatched invoices to orders.
 
-**Shipping (EasyPost)** — in an order's Shipping tab. Labels are 4×6 PDFs. "Print label" prints the label picture at its true 4×6 size on regular letter paper (upright, or sideways in the top half for half-sheet labels) instead of letting the phone blow the PDF up to fill the page. An unused label can be voided (after a confirm; the app checks the carrier tracking first and refuses once the package has been scanned)
+**Shipping (EasyPost)** — in an order's Shipping tab. Labels are 4×6 PDFs. Tapping "Label" opens a sheet that makes a letter-size PDF with the label at its true 4×6 size (upright, or sideways in the top half for half-sheet labels; saved under `invoices/labels/`, opened with a signed link) so the phone doesn't blow the 4×6 PDF up to fill the page. Void lives in that sheet, not on the list. An unused label can be voided (after a confirm; the app checks the carrier tracking first and refuses once the package has been scanned)
 for a refund to the EasyPost balance (about 30 days).
 
 **Notifications** — iPhone (iOS 16.4+) only from the Home Screen app. Edit Website → General →

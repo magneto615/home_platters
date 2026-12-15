@@ -4,13 +4,14 @@
 //   POST { action: "rates", inquiry_id, to, parcel }            rates for a package (parcel weight in ounces)
 //   POST { action: "buy", inquiry_id, shipment_id, rate_id }    buy the label → tracking number on the order
 //   POST { action: "track", inquiry_id, tracking, carrier? }    follow a tracking number from a label bought elsewhere
-//   POST { action: "label", id }                                the label's PNG (for printing at 4×6 on letter paper)
+//   POST { action: "letter", id, layout: "up"|"side" }          the label on a letter-size PDF at true 4×6 (signed link)
 //   POST { action: "refund", id }                               void an unused label (refund of the postage)
 //   POST /ship/webhook                                          EasyPost → tracker.updated (Delivered etc.)
 //
 // Secret: EASYPOST_API_KEY. Deploy with JWT verification OFF; app actions check the signed-in user themselves.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { PDFDocument, degrees } from "npm:pdf-lib@1.17.1";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(SB_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -159,17 +160,31 @@ Deno.serve(async (req) => {
       return json({ ok: true, carrier: tr.carrier, status: tr.status });
     }
 
-    // the label as a picture (PNG), so the app can print it at its true 4×6 size on letter paper
-    if (body.action === "label") {
-      const { data: s } = await admin.from("shipments").select("easypost_shipment_id").eq("id", body.id).maybeSingle();
-      if (!s?.easypost_shipment_id) return json({ error: "Label not found." }, 404);
-      const isPng = (u: unknown) => typeof u === "string" && /\.png(\?|$)/i.test(u);
-      const id = encodeURIComponent(s.easypost_shipment_id);
-      let pl = (await ep(`shipments/${id}`)).postage_label ?? {};
-      // labels bought as PDF may only have the PDF: ask EasyPost for a PNG copy (free)
-      if (!isPng(pl.label_url)) pl = (await ep(`shipments/${id}/label?file_format=PNG`)).postage_label ?? pl;
-      const png = isPng(pl.label_url) ? pl.label_url : null;
-      return json({ png, pdf: pl.label_pdf_url ?? null });
+    // The label on a letter-size PDF at its true 4×6 size, so a phone's print screen doesn't blow it up to fill the page.
+    // layout "up": upright near the top. "side": sideways in the top half (fits half-sheet labels).
+    if (body.action === "letter") {
+      const { data: s } = await admin.from("shipments").select("id, label_url").eq("id", body.id).maybeSingle();
+      if (!s?.label_url || !/^https:\/\//i.test(s.label_url)) return json({ error: "Label not found." }, 404);
+      const side = body.layout === "side";
+      const res = await fetch(s.label_url);
+      if (!res.ok) return json({ error: "Couldn't download the label." }, 400);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const out = await PDFDocument.create();
+      const page = out.addPage([612, 792]); // 8.5 × 11 in
+      const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50; // "%P"
+      const src = isPdf ? await out.embedPage((await PDFDocument.load(bytes)).getPages()[0])
+        : (bytes[0] === 0x89 ? await out.embedPng(bytes) : await out.embedJpg(bytes));
+      // fit inside 4 × 6 in (288 × 432 pt), keeping its shape
+      const k = Math.min(288 / src.width, 432 / src.height), w = src.width * k, h = src.height * k;
+      const draw = (o: Dict) => isPdf ? page.drawPage(src as any, o) : page.drawImage(src as any, o);
+      if (side) draw({ x: (612 - h) / 2, y: 792 - (396 - w) / 2, width: w, height: h, rotate: degrees(-90) });
+      else draw({ x: (612 - w) / 2, y: 792 - 36 - h, width: w, height: h });
+      const path = `labels/${s.id}-${side ? "side" : "up"}.pdf`;
+      const { error: ue } = await admin.storage.from("invoices").upload(path, await out.save(), { contentType: "application/pdf", upsert: true });
+      if (ue) throw ue;
+      const { data: signed, error: se } = await admin.storage.from("invoices").createSignedUrl(path, 3600);
+      if (se) throw se;
+      return json({ url: signed.signedUrl });
     }
 
     if (body.action === "refund") {
