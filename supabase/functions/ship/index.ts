@@ -172,6 +172,16 @@ Deno.serve(async (req) => {
     if (body.action === "refund") {
       const { data: s } = await admin.from("shipments").select("*").eq("id", body.id).maybeSingle();
       if (!s?.easypost_shipment_id) return json({ error: "Label not found." }, 404);
+      // Check the carrier's tracking first: once the package has been scanned it's on its way and can't be voided.
+      if (s.status !== "label") return json({ error: "This label is already on its way with the carrier, so it can't be voided." }, 400);
+      if (s.tracker_id) {
+        const tr = await ep(`trackers/${encodeURIComponent(s.tracker_id)}`).catch(() => null);
+        if (tr && !["pre_transit", "unknown", null, undefined, ""].includes(tr.status)) {
+          const status = tr.status === "delivered" ? "delivered" : "in_transit";
+          await admin.from("shipments").update({ status }).eq("id", s.id);
+          return json({ error: "The carrier has already scanned this package, so the label can't be voided." }, 400);
+        }
+      }
       await ep(`shipments/${encodeURIComponent(s.easypost_shipment_id)}/refund`, {});
       await admin.from("shipments").update({ status: "refunded" }).eq("id", s.id);
       if (s.inquiry_id) await admin.from("inquiries").update({ tracking: null }).eq("id", s.inquiry_id).eq("tracking", s.tracking);

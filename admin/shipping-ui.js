@@ -64,7 +64,7 @@
       if (pr) { e.preventDefault(); printLabel(list.find((x) => x.id === pr.dataset.print)); return; }
       const rf = e.target.closest("[data-refund]");
       if (rf) {
-        if (!confirm("Void this label and get the postage refunded? Only do this if the label hasn't been used.")) return;
+        if (!confirm("Void this label and get the postage refunded?\n\nOnly do this if the package hasn't been handed to the carrier. The app checks the carrier's tracking first and won't void a label that has been scanned.")) return;
         try { await A().api.ship({ action: "refund", id: rf.dataset.refund }); A().toast("Label voided. Refunds take a few days"); load(r, box); }
         catch (err) { A().toast(err.message || "Couldn't void the label"); }
         return;
