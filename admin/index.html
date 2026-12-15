@@ -721,7 +721,7 @@
       async profitData() {
         const all = async (q) => { const { data, error } = await q; if (error) throw error; return data; };
         const [orders, payments, invoices, shipments, c] = await Promise.all([
-          all(sb.from("inquiries").select("id,name,platter,stand,pieces,status").limit(5000)),
+          all(sb.from("inquiries").select("id,name,platter,stand,pieces,status,price").limit(5000)),
           all(sb.from("payments").select("inquiry_id,invoice_id,amount,method,paid_at").limit(10000)),
           all(sb.from("invoices").select("id,inquiry_id,source,items,total,tax_amount,status,created_at").not("inquiry_id", "is", null).neq("status", "void").limit(10000)),
           all(sb.from("shipments").select("inquiry_id,rate,status").limit(10000)),
@@ -890,7 +890,7 @@
         // demo: Linda (cash) and Tom (card, with tax and a label) are paid in full; Dan has paid a deposit
         const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
         return {
-          orders: rows.map(({ id, name, platter, stand, pieces, status }) => ({ id, name, platter, stand, pieces, status })),
+          orders: rows.map(({ id, name, platter, stand, pieces, status, price }) => ({ id, name, platter, stand, pieces, status, price })),
           payments: [{ inquiry_id: "d3", amount: 75, method: "stripe", paid_at: day(3) }, { inquiry_id: "d4", amount: 120, method: "cash", paid_at: day(8) },
             { inquiry_id: "d5", invoice_id: "i-d5", amount: 98.55, method: "stripe", paid_at: day(30) }, { inquiry_id: "d5", invoice_id: "i-d5", amount: 98.55, method: "stripe", paid_at: day(2) },
             ...demoMoney.payments.map((p) => ({ inquiry_id: p.inquiry_id, invoice_id: p.invoice_id, amount: p.amount, method: p.method, paid_at: p.paid_at }))],

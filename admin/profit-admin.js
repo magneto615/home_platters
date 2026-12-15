@@ -174,6 +174,45 @@
     return { done, open };
   }
 
+  // Active orders not paid in full yet (Invoiced, Painting, Shipped, or Delivered but unpaid): what they should earn.
+  // Sales = what the invoices ask for without sales tax, or the order's price, or the website prices of its plates and stands.
+  // Costs as for paid orders; card fees assume what's still owed is paid by card.
+  function expected(c, doneIds) {
+    const perShip = c.supplies.reduce((a, x) => a + num(x.amount), 0);
+    const fee = (amt) => amt > 0 ? amt * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0) : 0;
+    const out = [];
+    for (const o of data.orders) {
+      if (doneIds.has(o.id) || !["quoted", "painting", "shipped", "delivered"].includes(o.status)) continue;
+      const iv = data.invoices.filter((i) => i.inquiry_id === o.id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+      const ps = data.payments.filter((p) => p.inquiry_id === o.id);
+      const paid = r2(ps.reduce((a, p) => a + Number(p.amount), 0));
+      const sh = data.shipments.filter((x) => x.inquiry_id === o.id && x.status !== "refunded" && Number(x.rate) > 0);
+      let blank = 0, stand = 0, list = 0, missing = false;
+      for (const pc of plates(o)) {
+        const q = Math.max(1, Number(pc.qty) || 1), sn = pc.stand && pc.stand !== "none" ? pc.stand : null;
+        blank += num(c.products[pc.platter]) * q; stand += sn ? num(c.addons[sn]) * q : 0;
+        list += ((priceOf(pc.platter) || 0) + (sn ? Number((data.addons.find((a) => a.name === sn) || {}).price) || 0 : 0)) * q;
+        if (!pc.platter || priceOf(pc.platter) == null) missing = true;
+      }
+      let sales, owed, shipIn = 0, from;
+      if (iv.length) {
+        const app = iv.filter((i) => i.source !== "stripe"), use = iv.filter((i) => i.source === "stripe").concat(app.length ? [app[app.length - 1]] : []);
+        owed = use.reduce((a, i) => a + (Number(i.total) || 0), 0);
+        const tax = use.reduce((a, i) => { const lines = Array.isArray(i.items) ? i.items : [];
+          return a + (i.tax_amount != null ? Number(i.tax_amount) : Math.max(0, Number(i.total) - lines.reduce((b, l) => b + (Number(l.amount) || 0), 0))); }, 0);
+        shipIn = use.reduce((a, i) => a + (Array.isArray(i.items) ? i.items : []).filter((l) => /shipping/i.test(l.label || "") && Number(l.amount) > 0).reduce((b, l) => b + Number(l.amount), 0), 0);
+        sales = owed - tax; from = "invoice";
+      } else if (Number(o.price) > 0) { sales = owed = Number(o.price); from = "order price"; }
+      else { sales = owed = list; from = "website prices"; }
+      const ship = sh.reduce((a, x) => a + Number(x.rate), 0) || shipIn;
+      const supplies = perShip * Math.max(1, sh.length);
+      const card = ps.filter((p) => p.method === "stripe").reduce((a, p) => a + fee(Number(p.amount)), 0) + fee(owed - paid);
+      const costs = r2(blank + stand + supplies + ship + card);
+      out.push({ o, from, paid, sales: r2(sales), costs, profit: r2(sales - costs), missing });
+    }
+    return out;
+  }
+
   function periodRange(firstMonth) {
     const now = new Date(), thisM = monthStart(now);
     if (period === "last") return { from: addMonths(thisM, -1), to: thisM };
@@ -275,6 +314,26 @@
             </tbody></table>` : `<div class="pf-empty">No orders paid in full in this period.</div>`}
           <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Sales include the shipping the customer paid; costs include the label. Each plate on the order's Plates list is counted. If its invoices charged for a different number or size of plates, the order is marked in red so you can fix the Plates list. It's also marked when more was paid than the invoices asked for, which usually means a payment was recorded twice. When shipping was charged but no label was bought in the app, the label is counted at what the customer paid.</p>
         </div>
+
+        ${(() => {
+          const ex = expected(c, new Set(done.map((x) => x.o.id)));
+          if (!ex.length) return "";
+          const t = (k) => r2(ex.reduce((a, x) => a + x[k], 0));
+          const label = { quoted: "Invoiced", painting: "Painting", shipped: "Shipped", delivered: "Delivered" };
+          return `<div class="pf-card">
+          <h3>Expected from active orders</h3>
+          <div class="pf-tiles" style="margin-top:4px">
+            <div class="pf-tile"><div class="n">${m0(t("sales"))}</div><div class="l">Sales</div></div>
+            <div class="pf-tile"><div class="n">${m0(t("costs"))}</div><div class="l">Costs</div></div>
+            <div class="pf-tile"><div class="n ${t("profit") < 0 ? "neg" : ""}">${m0(t("profit"))}</div><div class="l">Profit</div></div>
+          </div>
+          <table class="pf-table"><thead><tr><th>Order</th><th>Sales</th><th>Costs</th><th>Profit</th></tr></thead><tbody>
+          ${ex.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(label[x.o.status] || "")} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}<br>from the ${esc(x.from)}${x.paid ? ` · ${m(x.paid)} paid so far` : ""}${x.missing && x.from === "website prices" ? ' · <span class="pf-neg">no price</span>' : ""}</small></td>
+            <td>${m(x.sales)}</td><td>${m(x.costs)}</td><td class="${x.profit < 0 ? "pf-neg" : ""}">${m(x.profit)}</td></tr>`).join("")}
+          </tbody></table>
+          <p class="pf-note">Orders that are Invoiced, Painting, Shipped or Delivered but not paid in full. New inquiries aren't included. Sales come from the invoice (without sales tax), or the order's price, or the website prices of its plates and stands. Costs are worked out the same way as paid orders, assuming the rest is paid by card. This isn't in the totals above.</p>
+        </div>`;
+        })()}
 
         <div class="pf-card">
           <h3>Per piece, at today's prices</h3>
