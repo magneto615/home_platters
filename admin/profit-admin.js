@@ -1,5 +1,5 @@
-// Profit screen (Settings → Profit): what each paid order earned after costs, and what's left after overhead.
-// Costs (blanks, stands, supplies per shipment, overhead, card fee) are typed in on #/profit/costs
+// Profit screen (Settings → Profit): what each paid order earned after costs, 
+// Costs (blanks, stands, supplies per shipment, card fee) are typed in on #/profit/costs
 // and kept in the business_costs table (signed-in users only).
 // An order counts once it's paid in full, in the month its last payment came in.
 (() => {
@@ -164,11 +164,11 @@
       if (!(ships[o.id] || []).some((s) => s.status !== "refunded" && Number(s.rate) > 0) && shipIn > 0) { ship = shipIn; noLabel = true; }
       const owed = iv.length ? invoicedTotal(iv) : 0;
       const check = [plateCheck(o, iv), owed > 0 && paid > owed + 0.5 ? `paid ${m(paid - owed)} more than invoiced, check for a double payment` : ""].filter(Boolean).join(" · ");
-      const sales = r2(paid - tax - shipIn);
+      const sales = r2(paid - tax);   // everything that came in except sales tax (shipping charged included)
       // one set of supplies per shipping label bought (voided ones left out); one set if there's no label
       const shipments = Math.max(1, (ships[o.id] || []).filter((s) => s.status !== "refunded" && Number(s.rate) > 0).length);
       const supplies = r2(perShip * shipments);
-      const costs = r2(blank + stand + supplies + ship - shipIn + card);   // shipping: label cost less what the customer paid for it
+      const costs = r2(blank + stand + supplies + ship + card);
       done.push({ o, pieces, shipments, paid, tax, sales, blank, stand, supplies, ship, shipIn, card, costs, profit: r2(sales - costs), last: new Date(last), missing, noLabel, check });
     }
     return { done, open };
@@ -233,10 +233,9 @@
     const inP = done.filter((x) => x.last >= from && x.last < to).sort((a, b) => b.last - a.last);
     const sum = (k) => r2(inP.reduce((a, x) => a + x[k], 0));
     const sales = sum("sales"), blanks = r2(sum("blank") + sum("stand")), supplies = sum("supplies"), ship = sum("ship"), shipIn = sum("shipIn"), card = sum("card"), tax = sum("tax");
-    const ovh = overheadFor(c, from, to, firstMonth);
-    const shipNet = r2(shipIn - ship);
-    const profit = r2(sales - blanks - supplies + shipNet - card - ovh.total);
-    const noCosts = !Object.values(c.products).some((v) => v !== "" && v != null) && !c.supplies.length && !c.overhead.length;
+    // overhead isn't part of this screen (Chris, Dec 15)
+    const profit = r2(sales - blanks - supplies - ship - card);
+    const noCosts = !Object.values(c.products).some((v) => v !== "" && v != null) && !c.supplies.length;
     const missing = inP.filter((x) => x.missing).length;
     const openPaid = r2(open.reduce((a, x) => a + x.paid, 0));
     const pct = sales ? Math.round(profit / sales * 100) : 0;
@@ -258,31 +257,29 @@
 
         <div class="pf-card">
           <h3>Breakdown</h3>
-          ${line("Sales", m(sales), "", `${inP.length} paid order${inP.length === 1 ? "" : "s"}: platters &amp; stands, without shipping or sales tax`)}
-          ${line("Blanks &amp; stands", "−" + m(blanks), "minus")}
-          ${line("Supplies", "−" + m(supplies), "minus", c.supplies.length ? `${m(c.supplies.reduce((a, x) => a + num(x.amount), 0))} per shipment` : "")}
-          ${line("Shipping", (shipNet < 0 ? "−" : "+") + m(Math.abs(shipNet)), "minus", `Customers paid ${m(shipIn)} · labels cost ${m(ship)}`)}
-          ${line("Card fees", "−" + m(card), "minus", `${Number(c.card_pct) || 0}% + ${m(Number(c.card_fixed) || 0)} per card payment`)}
-          ${line("Overhead", "−" + m(ovh.total), "minus", ovh.items.map((x) => `${esc(x.label || "Other")} ${m(x.amount)}`).join(" · "))}
+          ${line("Sales", m(sales), "", `${inP.length} paid order${inP.length === 1 ? "" : "s"}: all money in except sales tax${shipIn ? ` (includes ${m(shipIn)} shipping charged)` : ""}`)}
+          ${line("Supplies", "−" + m(r2(blanks + supplies)), "minus", `Plates &amp; stands ${m(blanks)} · box &amp; card ${m(supplies)}`)}
+          ${line("Shipping", "−" + m(ship), "minus", "Labels")}
+          ${line("Credit card fees", "−" + m(card), "minus", `${Number(c.card_pct) || 0}% + ${m(Number(c.card_fixed) || 0)} per card payment`)}
           <div class="pf-line total"><span class="k">Profit</span><span class="v ${profit < 0 ? "neg" : ""}">${m(profit)}</span></div>
-          ${tax ? line("Sales tax collected (not counted)", m(tax), "dim") : ""}
+          ${line("Sales tax", m(tax), "", "Collected for the state, not part of sales or profit")}
           ${openPaid ? line(`Deposits on ${open.length} unfinished order${open.length === 1 ? "" : "s"} (counted once paid in full)`, m(openPaid), "dim") : ""}
         </div>
 
         <div class="pf-card">
           <h3>Orders</h3>
           ${inP.length ? `<table class="pf-table"><thead><tr><th>Order</th><th>Sales</th><th>Costs</th><th>Profit</th></tr></thead><tbody>
-            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}${x.check ? ` · <span class="pf-neg">${esc(x.check)}</span>` : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) + (x.shipments > 1 ? ` (${x.shipments} shipments)` : "") : "", x.ship || x.shipIn ? `shipping charged ${m(x.shipIn)}, label ${x.noLabel ? "not in the app (counted the same)" : m(x.ship)}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
+            ${inP.map((x) => `<tr data-order="${esc(x.o.id)}"><td>${esc(x.o.name || "Order")}<small>${esc(shortDay(x.last))} · ${esc((window.HPP_ADMIN && window.HPP_ADMIN.piecesText ? window.HPP_ADMIN.piecesText(x.o) : x.o.platter) || "No platter")}${x.missing ? ' · <span class="pf-neg">cost missing</span>' : ""}${x.check ? ` · <span class="pf-neg">${esc(x.check)}</span>` : ""}<br>${[x.blank + x.stand ? "blank " + m(x.blank + x.stand) + (x.pieces > 1 ? ` (${x.pieces} pieces)` : "") : "", x.supplies ? "supplies " + m(x.supplies) + (x.shipments > 1 ? ` (${x.shipments} shipments)` : "") : "", x.ship ? `label ${m(x.ship)}${x.noLabel ? " (not bought in the app: counted at the shipping charged)" : ""}` : "", x.card ? "card fee " + m(x.card) : ""].filter(Boolean).join(" · ")}</small></td>
               <td>${m(x.sales)}</td><td>${m(x.costs)}</td>
               <td class="${x.profit < 0 ? "pf-neg" : ""}">${m(x.profit)}</td></tr>`).join("")}
             </tbody></table>` : `<div class="pf-empty">No orders paid in full in this period.</div>`}
-          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Costs include the label, less the shipping the customer paid. Each plate on the order's Plates list is counted. If its invoices charged for a different number or size of plates, the order is marked in red so you can fix the Plates list. It's also marked when more was paid than the invoices asked for, which usually means a payment was recorded twice. When shipping was charged but no label was bought in the app, the label is counted at what the customer paid. Overhead isn't split across orders; it comes off the total.</p>
+          <p class="pf-note">An order counts once it's paid in full, in the month its last payment came in. Sales include the shipping the customer paid; costs include the label. Each plate on the order's Plates list is counted. If its invoices charged for a different number or size of plates, the order is marked in red so you can fix the Plates list. It's also marked when more was paid than the invoices asked for, which usually means a payment was recorded twice. When shipping was charged but no label was bought in the app, the label is counted at what the customer paid.</p>
         </div>
 
         <div class="pf-card">
           <h3>Per piece, at today's prices</h3>
           ${perPiece(c)}
-          <p class="pf-note">Website price minus the blank, supplies and the card fee. Shipping and overhead aren't included.</p>
+          <p class="pf-note">Website price minus the blank, box &amp; card and the card fee. Shipping isn't included.</p>
         </div>
 
         <button type="button" class="btn" data-goto-costs>Edit costs</button>
@@ -340,18 +337,6 @@
           <button type="button" class="pf-add" data-add-sup>+ Add a supply</button>
         </div>
         <p class="site-note">Box, bubble wrap, tissue, thank-you card. Counted once for each shipping label bought, or once for an order with no label.</p>
-
-        <div class="section-title">Overhead</div>
-        <div class="section">
-          ${c.overhead.map((x, i) => `<div class="pf-cost-row pf-ovh"><input class="lbl" data-ovh="${i}" data-k="label" value="${val(x.label)}" placeholder="e.g. Website domain" aria-label="What">
-            <input class="amt" inputmode="decimal" data-ovh="${i}" data-k="amount" value="${val(x.amount)}" placeholder="$0" aria-label="Amount">
-            <select data-ovh="${i}" data-k="every" aria-label="How often">
-              ${[["month", "a month"], ["year", "a year"], ["once", "one time"]].map(([k, l]) => `<option value="${k}" ${(x.every || "month") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-            ${x.every === "once" ? `<input class="dt" type="date" data-ovh="${i}" data-k="date" value="${val(x.date)}" aria-label="Date">` : ""}
-            <button type="button" class="rm" data-rm-ovh="${i}" aria-label="Remove">✕</button></div>`).join("")}
-          <button type="button" class="pf-add" data-add-ovh>+ Add overhead</button>
-        </div>
-        <p class="site-note">Things like the domain, Google Workspace, ads, or a big paint order. Monthly and yearly costs count for every month since the first paid order.</p>
 
         <div class="section-title">Card fees (Stripe)</div>
         <div class="section">
