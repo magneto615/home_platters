@@ -94,6 +94,24 @@ async function upsertStripeInvoice(si: Dict, notify = false) {
   let invId = existing?.id;
   if (existing) await admin.from("invoices").update(row).eq("id", existing.id);
   else { const { data } = await admin.from("invoices").insert({ ...row, created_at: created }).select("id").single(); invId = data?.id; }
+  // Marked "Paid outside of Stripe" (cash, check…): not a card payment. Link the order's own cash payment
+  // with no invoice to this invoice if there is one, else record it as cash. Never a card payment, so no card fee.
+  if (status === "paid" && invId && si.paid_out_of_band) {
+    await admin.from("payments").delete().eq("stripe_invoice_id", si.id).eq("method", "stripe");
+    const { data: mine } = await admin.from("payments").select("id").eq("invoice_id", invId).limit(1);
+    if (!mine?.length) {
+      const amount = (si.total ?? 0) / 100;
+      const { data: loose } = inquiryId ? await admin.from("payments").select("id,amount").eq("inquiry_id", inquiryId)
+        .is("invoice_id", null).neq("method", "stripe").order("paid_at") : { data: [] };
+      const match = (loose ?? []).find((p: Dict) => Math.abs(Number(p.amount) - amount) <= 1);
+      if (match) await admin.from("payments").update({ invoice_id: invId }).eq("id", match.id);
+      else if (inquiryId) await admin.from("payments").insert({
+        inquiry_id: inquiryId, invoice_id: invId, amount, method: "cash",
+        note: `Marked paid outside Stripe (${si.number ?? "invoice"})`, paid_at: paidAt ?? new Date().toISOString(),
+      });
+    }
+    return inquiryId ? "matched" : "unmatched";
+  }
   if (status === "paid" && invId && (si.amount_paid ?? 0) > 0) {
     const amount = si.amount_paid / 100;
     const { error } = await admin.from("payments").insert({
