@@ -321,43 +321,63 @@ Eleni`;
   }
 
   // ---------- settings (its own tab) ----------
-  function renderSettings() {
-    const s = data.settings;
-    view().innerHTML = `
+  // the Settings menu: a page of its own on phones, the left-hand menu on wide screens
+  // (sel = the page open beside it, which is highlighted)
+  function settingsMenu(s, sel) {
+    const item = (attr, page, name, sub) => `
+        <div class="srow"><div class="srow-main${sel && page === sel ? " sel" : ""}" ${attr}${sel && page === sel ? ' aria-current="page"' : ""}>
+          <div class="srow-name">${name}</div>
+          <div class="srow-sub">${sub}</div>
+        </div></div>`;
+    return `
       <div class="section-title">Business</div>
       <div class="section">
-        <div class="srow"><div class="srow-main" data-card-payments>
-          <div class="srow-name">Card payments</div>
-          <div class="srow-sub">Stripe connection for invoices paid by card</div>
-        </div></div>
-        <div class="srow"><div class="srow-main" data-goto="#/stats">
-          <div class="srow-name">Stats</div>
-          <div class="srow-sub">Visitors, where they came from, and tracked links</div>
-        </div></div>
-        <div class="srow"><div class="srow-main" data-goto="#/profit">
-          <div class="srow-name">Profit</div>
-          <div class="srow-sub">What each order earns after blanks, supplies, shipping, fees and overhead</div>
-        </div></div>
-        <div class="srow"><div class="srow-main" data-goto="#/site/email">
-          <div class="srow-name">Email &amp; auto-reply</div>
-          <div class="srow-sub">${s.auto_reply_enabled ? "Auto-reply on" : "Auto-reply off"} · Gmail connection for order emails</div>
-        </div></div>
+        ${item("data-card-payments", "", "Card payments", "Stripe connection for invoices paid by card")}
+        ${item('data-goto="#/stats"', "#/stats", "Stats", "Visitors, where they came from, and tracked links")}
+        ${item('data-goto="#/profit"', "#/profit", "Profit", "What each order earns after blanks, supplies, shipping, fees and overhead")}
+        ${item('data-goto="#/site/email"', "#/site/email", "Email &amp; auto-reply", `${s.auto_reply_enabled ? "Auto-reply on" : "Auto-reply off"} · Gmail connection for order emails`)}
       </div>
 
       <div class="section-title">Account</div>
       <div class="section">
-        <div class="srow"><div class="srow-main" data-team>
-          <div class="srow-name">Team</div>
-          <div class="srow-sub">Who can sign in to this app · invite or remove people</div>
-        </div></div>
-        <div class="srow"><div class="srow-main" data-password>
-          <div class="srow-name">Change my password</div>
-          <div class="srow-sub">For the account you're signed in with</div>
-        </div></div>
+        ${item('data-goto="#/site/team"', "#/site/team", "Team", "Who can sign in to this app · invite or remove people")}
+        ${item('data-goto="#/site/password"', "#/site/password", "Change my password", "For the account you're signed in with")}
         <div class="srow" id="push-setting"></div>
       </div>`;
+  }
+  const deskSettings = () => document.body.classList.contains("set-split");
+  function renderSettings() {
+    if (deskSettings()) {
+      // wide screens: the menu is already on the left, so this side asks to pick one
+      view().innerHTML = `<div class="pick-order"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+        <h2>Choose a setting</h2><div>Pick one from the menu to open it here.</div></div>`;
+      return;
+    }
+    view().innerHTML = settingsMenu(data.settings);
     if (window.HPP_PUSH) window.HPP_PUSH.fillRow($("push-setting"));
   }
+  // wide screens: draw the Settings menu in the left pane, with the open page highlighted
+  let menuFor = "";
+  async function renderMenu(hash) {
+    const box = $("set-menu"); if (!box) return;
+    const sel = hash === "#/profit/costs" ? "#/profit" : hash;
+    try { await loadData(); } catch (e) { console.error(e); if (!data) { box.innerHTML = `<div class="empty"><div>Couldn't load. Tap refresh.</div></div>`; return; } }
+    if (!deskSettings() || location.hash !== hash) return;
+    // only redraw when something changed, so the notifications row doesn't flicker
+    const key = sel + "|" + !!data.settings.auto_reply_enabled;
+    if (menuFor === key && box.firstChild) {
+      const ps = $("push-setting"); if (ps && !ps.firstChild && window.HPP_PUSH) window.HPP_PUSH.fillRow(ps);
+      return;
+    }
+    menuFor = key;
+    box.innerHTML = settingsMenu(data.settings, sel);
+    if (window.HPP_PUSH) window.HPP_PUSH.fillRow($("push-setting"));
+  }
+  $("set-menu")?.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-card-payments]")) { if (window.HPP_MONEY) window.HPP_MONEY.openSetup(); return; }
+    const go = t.closest("[data-goto]"); if (go) location.hash = go.dataset.goto;
+  });
 
   // ---------- edit forms ----------
   function field(label, name, value, opts = {}) {
@@ -812,7 +832,8 @@ Eleni`;
   $("refresh").addEventListener("click", () => { if (inSite()) { data = null; render(location.hash); } });
 
   // Tapping the Edit Website tab always reloads products, photos and settings from the database
-  function reset() { data = null; }
-  window.HPP_SITE = { render, reset };
+  function reset() { data = null; menuFor = ""; }
+  window.HPP_SITE = { render, reset, renderMenu };
   if (inSite()) A.rerender();
+  else if (deskSettings()) renderMenu(location.hash);
 })();

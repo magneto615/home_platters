@@ -82,6 +82,7 @@
   .tabbar button[aria-current="page"] { color: var(--ink); }
   .tabbar button[aria-current="page"] svg { stroke: var(--gold); }
   #list-pane, #list-resizer { display: none; }
+  #set-menu { display: none; }
   .tabbar .side-brand { display: none; }
 
   /* website preview */
@@ -390,6 +391,15 @@
     .pick-order { text-align: center; color: var(--muted); padding: 18vh 20px 0; }
     .pick-order h2 { font-size: 30px; color: var(--ink2); margin-bottom: 6px; }
     .pick-order svg { width: 56px; height: 56px; stroke: var(--line); fill: none; stroke-width: 1.4; margin-bottom: 14px; }
+    /* settings: the menu on the left (in the list pane), the chosen page on the right */
+    body.set-split #list-items { display: none; }
+    body.set-split #set-menu { display: block; padding-top: 6px; }
+    body.set-split #set-menu .srow { padding: 0; border-bottom: 0; min-height: 0; margin: 0 -6px 2px; }
+    body.set-split #set-menu .srow-main { padding: 10px 12px; border-radius: 10px; border: 1px solid transparent; }
+    body.set-split #set-menu .srow-main:hover { background: rgba(0,0,0,.035); }
+    body.set-split #set-menu .srow-main.sel { background: #FFFDF9; border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+    body.set-split #set-menu #push-setting { padding: 10px 12px; gap: 10px; }
+    body.set-split #set-menu #push-setting .srow-main { padding: 0; border: 0; background: none; }
   }
 
   /* smaller laptops: icon-only sidebar and a narrower list so the open order has room */
@@ -448,7 +458,7 @@
   </header>
   <div id="push-card"></div>
   <div id="split">
-    <aside id="list-pane" aria-label="Orders"><div id="list-items"></div></aside>
+    <aside id="list-pane" aria-label="Orders"><div id="set-menu"></div><div id="list-items"></div></aside>
     <div id="list-resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize the order list" title="Drag to resize · double-click to reset"></div>
     <main id="view"></main>
   </div>
@@ -1035,8 +1045,13 @@
     });
     bar.addEventListener("dblclick", () => { saved = 0; apply(0); try { localStorage.removeItem(KEY); } catch {} });
   })();
-  function setSplit(on) {
+  function setSplit(on, settings) {
+    const was = document.body.classList.contains("set-split");
     document.body.classList.toggle("split", on);
+    document.body.classList.toggle("set-split", on && !!settings);
+    $("list-pane").setAttribute("aria-label", on && settings ? "Settings" : "Orders");
+    if (on && !!settings !== was) $("list-pane").scrollTop = 0;
+    if (!(on && settings)) $("set-menu").innerHTML = "";
     const lc = $("list-controls"), pane = $("list-pane"), hdr = document.querySelector("header");
     if (on && lc.parentElement !== pane) pane.insertBefore(lc, pane.firstChild);
     if (!on && lc.parentElement !== hdr) hdr.appendChild(lc);
@@ -1054,10 +1069,13 @@
     const mark = (el, on) => { if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); };
     const inSettings = inStats || SETTINGS_PAGES.includes(h);
     mark($("nav-orders"), !inSite && !inView && !inStats); mark($("nav-site"), inSite && !inSettings); mark($("nav-view"), inView); mark($("nav-settings"), inSettings);
-    setSplit(desk.matches && !inSite && !inView && !inStats);
+    // wide screens: Settings works like Orders, its menu on the left and the chosen page on the right
+    const setSplitOn = desk.matches && inSettings;
+    setSplit(setSplitOn || (desk.matches && !inSite && !inView && !inStats), setSplitOn);
+    if (setSplitOn && window.HPP_SITE && window.HPP_SITE.renderMenu) window.HPP_SITE.renderMenu(h);
     if (inStats) {
       document.body.classList.remove("previewing");
-      $("back").classList.remove("hidden"); $("list-controls").classList.add("hidden"); $("add").classList.add("hidden");
+      $("back").classList.toggle("hidden", setSplitOn && h !== "#/profit/costs"); $("list-controls").classList.add("hidden"); $("add").classList.add("hidden");
       if (h === "#/stats") { $("title").textContent = "Stats"; if (window.HPP_STATS_VIEW) window.HPP_STATS_VIEW.render(); }
       else { $("title").textContent = h === "#/profit" ? "Profit" : "Costs"; if (window.HPP_PROFIT_VIEW) window.HPP_PROFIT_VIEW.render(h); }
       return;
@@ -1072,10 +1090,10 @@
       return;
     }
     if (inSite) {
-      $("back").classList.toggle("hidden", h === "#/site" || h === "#/site/more");
+      $("back").classList.toggle("hidden", h === "#/site" || h === "#/site/more" || setSplitOn);
       $("list-controls").classList.add("hidden");
       $("add").classList.add("hidden");
-      $("title").textContent = h === "#/site" ? "Edit Website" : h === "#/site/more" ? "Settings" : "";
+      $("title").textContent = h === "#/site" ? "Edit Website" : h === "#/site/more" || setSplitOn ? "Settings" : "";
       if (window.HPP_SITE) window.HPP_SITE.render(h);
       return;
     }

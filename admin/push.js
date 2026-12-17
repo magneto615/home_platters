@@ -140,4 +140,6 @@
   if (!app.classList.contains("hidden")) renderCard();
 
   window.HPP_PUSH = { fillRow, enable, disable, state };
+  // the Settings menu can be drawn before this file loads (wide screens): fill its row now
+  { const ps = $("push-setting"); if (ps && !ps.firstChild) fillRow(ps); }
 })();
