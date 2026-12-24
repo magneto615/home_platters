@@ -297,7 +297,10 @@ async function sync() {
   }
   let matched = 0;
   for (const id of added) {
-    const m = await gmail(token, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
+    // an email deleted for good since it arrived is gone (404): skip it, or every later check would stop here too
+    const m = await gmail(token, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`)
+      .catch((e) => { if (e.status === 404) return null; throw e; });
+    if (!m) continue;
     const from = parseAddress(header(m, "From"));
     if (!from.email || from.email === auth.email.toLowerCase() || from.email.endsWith("@" + DOMAIN) || SKIP_SENDERS.test(from.email)) continue;
     const { data: inq } = await admin.from("inquiries").select("id,name,status")
