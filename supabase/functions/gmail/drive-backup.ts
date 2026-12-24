@@ -137,12 +137,23 @@ export async function driveBackup(admin: SupabaseClient, token: string, auth: Di
     await admin.from("gmail_auth").update({ drive_backup_folder_id: root }).eq("id", 1);
   }
 
-  const [orders, invoices, payments, shipments, folders, done] = await Promise.all([
+  const [orders, invoices, payments, shipments, links, folders, done] = await Promise.all([
     all(admin, "inquiries"), all(admin, "invoices"), all(admin, "payments"), all(admin, "shipments"),
+    all(admin, "invoice_orders"),
     all(admin, "order_backups"), all(admin, "order_backup_files", "source"),
   ]);
   const by = (rows: Dict[]) => rows.reduce((m, r) => { (m[r.inquiry_id] ??= []).push(r); return m; }, {} as Record<string, Dict[]>);
   const invBy = by(invoices), payBy = by(payments), shipBy = by(shipments);
+  // an invoice that covers several orders is in each one's order-details.json, with its payments and the orders it
+  // covers (its PDF is copied to the main order's folder)
+  const invById: Record<string, Dict> = Object.fromEntries(invoices.map((i) => [i.id, i]));
+  links.sort((a, b) => String(a.inquiry_id).localeCompare(String(b.inquiry_id)));
+  for (const l of links) if (invById[l.invoice_id]) (invById[l.invoice_id].covers ??= []).push({ inquiry_id: l.inquiry_id, weight: l.weight });
+  for (const l of links) {
+    const i = invById[l.invoice_id]; if (!i || i.inquiry_id === l.inquiry_id) continue;
+    (invBy[l.inquiry_id] ??= []).push(i);
+    for (const p of payments) if (p.invoice_id === i.id && p.inquiry_id !== l.inquiry_id) (payBy[l.inquiry_id] ??= []).push(p);
+  }
   const folderBy: Record<string, Dict> = Object.fromEntries(folders.map((f) => [f.inquiry_id, f]));
   const copied = new Set(done.map((d) => d.source));
 
@@ -155,7 +166,7 @@ export async function driveBackup(admin: SupabaseClient, token: string, auth: Di
     const inv = invBy[o.id] ?? [], pay = payBy[o.id] ?? [], ship = shipBy[o.id] ?? [];
     const details = JSON.stringify({ order: o, invoices: inv, payments: pay, shipments: ship }, null, 2);
     const hash = await sha256(details);
-    const items = filesFor(admin, o, inv, ship).filter((it) => !copied.has(it.source));
+    const items = filesFor(admin, o, inv.filter((i) => i.inquiry_id === o.id), ship).filter((it) => !copied.has(it.source));
     let rec = folderBy[o.id];
     if (rec && rec.details_hash === hash && !items.length) continue;
     if (outOfTime()) { remaining++; continue; }

@@ -57,14 +57,7 @@ alter table public.invoices add column if not exists customer_name text;
 alter table public.payments add column if not exists stripe_invoice_id text unique;
 alter table public.payments alter column inquiry_id drop not null;  -- payment on a Stripe invoice not matched to an order yet
 
--- One row per order: latest invoice total and what's been paid (for the labels on the order list)
-create or replace view public.order_money with (security_invoker = true) as
-select q.id as inquiry_id,
-       (select i.total from public.invoices i where i.inquiry_id = q.id and i.status <> 'void' order by i.created_at desc limit 1) as invoiced,
-       (select count(*) from public.invoices i where i.inquiry_id = q.id and i.status = 'sent') as open_invoices,
-       coalesce((select sum(p.amount) from public.payments p where p.inquiry_id = q.id), 0) as paid
-from public.inquiries q;
-grant select on public.order_money to authenticated;
+-- (the order_money view is at the end of this file, with the invoices that cover several orders)
 
 -- Sales tax and PDF copies
 alter table public.site_settings add column if not exists tax_rate numeric(6,3) not null default 6.625;   -- percent
@@ -94,6 +87,9 @@ end $$;
 create or replace function public.on_payment_status() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if new.inquiry_id is not null then perform public.advance_status(new.inquiry_id, 'painting'); end if;
+  if new.invoice_id is not null then
+    perform public.advance_status(io.inquiry_id, 'painting') from public.invoice_orders io where io.invoice_id = new.invoice_id;
+  end if;
   return new;
 end $$;
 create or replace function public.on_tracking_status() returns trigger language plpgsql security definer set search_path = public as $$
@@ -113,3 +109,97 @@ revoke execute on function public.advance_status(uuid, text), public.on_invoice_
   public.on_payment_status(), public.on_tracking_status() from public, anon, authenticated;
 grant execute on function public.advance_status(uuid, text) to service_role;
 create index if not exists payments_invoice_id_idx on public.payments (invoice_id);
+
+
+-- One invoice covering several orders.
+-- invoice_orders has a row per order only when an invoice covers more than one. "weight" is that order's part
+-- of the invoice in dollars; only the proportions matter, so the split follows if Stripe changes the total.
+-- invoices.inquiry_id stays the main order (the one the PDF and the pay link belong to) and is always one of the rows.
+create table if not exists public.invoice_orders (
+  invoice_id uuid not null references public.invoices(id) on delete cascade,
+  inquiry_id uuid not null references public.inquiries(id) on delete cascade,
+  weight     numeric(10,2) not null check (weight > 0),
+  primary key (invoice_id, inquiry_id)
+);
+create index if not exists invoice_orders_inquiry on public.invoice_orders(inquiry_id);
+alter table public.invoice_orders enable row level security;
+drop policy if exists "signed-in manage" on public.invoice_orders;
+create policy "signed-in manage" on public.invoice_orders for all to authenticated using (true) with check (true);
+
+-- every invoice's order(s) with the part (0 to 1) each one carries
+create or replace view public.invoice_shares with (security_invoker = true) as
+select io.invoice_id, io.inquiry_id, io.weight / sum(io.weight) over (partition by io.invoice_id) as share
+from public.invoice_orders io
+union all
+select i.id, i.inquiry_id, 1::numeric from public.invoices i
+where i.inquiry_id is not null and not exists (select 1 from public.invoice_orders x where x.invoice_id = i.id);
+revoke all on public.invoice_orders, public.invoice_shares from anon;
+grant select, insert, update, delete on public.invoice_orders to authenticated, service_role;
+grant select on public.invoice_shares to authenticated, service_role;
+
+-- per order: its part of the latest invoice, and its part of what's been paid
+create or replace view public.order_money with (security_invoker = true) as
+select q.id as inquiry_id,
+       (select round(i.total * s.share, 2)::numeric(10,2) from public.invoice_shares s join public.invoices i on i.id = s.invoice_id
+         where s.inquiry_id = q.id and i.status <> 'void' order by i.created_at desc limit 1) as invoiced,
+       (select count(*) from public.invoice_shares s join public.invoices i on i.id = s.invoice_id
+         where s.inquiry_id = q.id and i.status = 'sent') as open_invoices,
+       round(coalesce((select sum(p.amount) from public.payments p where p.inquiry_id = q.id
+           and not exists (select 1 from public.invoice_orders x where x.invoice_id = p.invoice_id)), 0)
+         + coalesce((select sum(p.amount * s.share) from public.invoice_orders io
+             join public.invoice_shares s on s.invoice_id = io.invoice_id and s.inquiry_id = io.inquiry_id
+             join public.payments p on p.invoice_id = io.invoice_id where io.inquiry_id = q.id), 0), 2) as paid
+from public.inquiries q;
+grant select on public.order_money to authenticated;
+
+-- Set which orders an invoice covers: p_orders = [{ "id": "<order>", "weight": 159.90 }, ...] (one or more)
+create or replace function public.set_invoice_orders(p_invoice uuid, p_orders jsonb) returns void
+language plpgsql set search_path = public as $$
+declare n int; main uuid; cur uuid;
+begin
+  select inquiry_id into cur from public.invoices where id = p_invoice for update;
+  if not found then raise exception 'Invoice not found'; end if;
+  select count(distinct x->>'id') into n from jsonb_array_elements(p_orders) x;
+  if n < 1 or n <> jsonb_array_length(p_orders) then raise exception 'Choose at least one order, each only once'; end if;
+  if exists (select 1 from jsonb_array_elements(p_orders) x where (x->>'id')::uuid = cur) then main := cur;
+  else main := (p_orders->0->>'id')::uuid; end if;
+  delete from public.invoice_orders where invoice_id = p_invoice;
+  if main is distinct from cur then
+    update public.invoices set inquiry_id = main where id = p_invoice;
+    update public.payments set inquiry_id = main where invoice_id = p_invoice;
+  end if;
+  if n > 1 then
+    insert into public.invoice_orders (invoice_id, inquiry_id, weight)
+    select p_invoice, (x->>'id')::uuid, (x->>'weight')::numeric from jsonb_array_elements(p_orders) x;
+  end if;
+end $$;
+revoke execute on function public.set_invoice_orders(uuid, jsonb) from public, anon;
+grant execute on function public.set_invoice_orders(uuid, jsonb) to authenticated, service_role;
+
+-- Automatic status for every order on a shared invoice, not only the main one
+create or replace function public.on_invoice_order_status() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.payments where invoice_id = new.invoice_id) then perform public.advance_status(new.inquiry_id, 'painting');
+  elsif exists (select 1 from public.invoices where id = new.invoice_id and status <> 'void') then perform public.advance_status(new.inquiry_id, 'quoted'); end if;
+  return new;
+end $$;
+drop trigger if exists invoice_order_status on public.invoice_orders;
+create trigger invoice_order_status after insert on public.invoice_orders for each row execute function public.on_invoice_order_status();
+
+-- Deleting the main order of a shared invoice hands the invoice and its payments to another order it covers,
+-- instead of deleting them with the order
+create or replace function public.keep_shared_invoices() returns trigger language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  for r in select i.id, (select x.inquiry_id from public.invoice_orders x where x.invoice_id = i.id and x.inquiry_id <> old.id limit 1) as other
+           from public.invoices i where i.inquiry_id = old.id loop
+    if r.other is not null then
+      update public.invoices set inquiry_id = r.other where id = r.id;
+      update public.payments set inquiry_id = r.other where invoice_id = r.id;
+    end if;
+  end loop;
+  return old;
+end $$;
+drop trigger if exists keep_shared_invoices on public.inquiries;
+create trigger keep_shared_invoices before delete on public.inquiries for each row execute function public.keep_shared_invoices();
+revoke execute on function public.on_invoice_order_status(), public.keep_shared_invoices() from public, anon, authenticated;
