@@ -56,7 +56,10 @@ Deno.serve(async (req) => {
     badge: count ?? undefined,
   });
 
-  const { data: subs, error } = await supabase.from("push_subscriptions").select("id,endpoint,p256dh,auth");
+  // body.user_id: only that person's devices (used for test notifications); without it, everyone's
+  let q = supabase.from("push_subscriptions").select("id,endpoint,p256dh,auth");
+  if (body.user_id) q = q.eq("user_id", String(body.user_id));
+  const { data: subs, error } = await q;
   if (error) return new Response("error", { status: 500 });
 
   let sent = 0;
