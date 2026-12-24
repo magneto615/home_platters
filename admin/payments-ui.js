@@ -5,6 +5,28 @@
   const m = (n) => "$" + (Math.round(Number(n || 0) * 100) / 100).toFixed(2);
   const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
   const day = (d) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  // ---------- one invoice, several orders ----------
+  // an invoice that covers several orders has covers: [{ id, weight }]; each order carries its part of the total and of every payment
+  const covered = (i) => (i && i.covers && i.covers.length > 1 ? i.covers : null);
+  const shareOf = (i, id) => { const c = covered(i); if (!c) return 1; const me = c.find((x) => x.id === id); return me ? me.weight / c.reduce((a, x) => a + x.weight, 0) : 0; };
+  const paidBy = (data, id) => { const by = Object.fromEntries(data.invoices.map((i) => [i.id, i])); return r2(data.payments.reduce((a, p) => a + Number(p.amount) * shareOf(by[p.invoice_id], id), 0)); };
+  const rowOf = (id) => A().rows().find((x) => x.id === id);
+  const nameOf = (o) => (o && (o.name || o.email)) || "Order";
+  const about = (o) => [A().piecesText ? A().piecesText(o) : o.platter, String(o.address || "").split(",")[0]].filter(Boolean).join(" · ");
+  const lc = (s) => String(s || "").trim().toLowerCase();
+  const sameCustomer = (a, b) => a.id !== b.id && ((lc(a.email) && lc(a.email) === lc(b.email)) || (lc(a.name) && lc(a.name) === lc(b.name)));
+  // website price of an order's plates and stands (0 = unknown)
+  const listPrice = async (o) => r2((await prefill(o)).reduce((a, l) => a + (Number(l.amount) || 0), 0));
+  // split a total over weights to the cent; the last one takes the rounding
+  const splitUp = (total, weights) => {
+    const w = weights.every((x) => x > 0) ? weights : weights.map(() => 1), sum = w.reduce((a, x) => a + x, 0); let left = r2(total);
+    return w.map((x, i) => { const v = i === w.length - 1 ? left : r2(total * x / sum); left = r2(left - v); return v; });
+  };
+  const orderRow = (o, on, extra = "") => `<label class="mny-ord"><input type="checkbox" data-ord="${A().esc(o.id)}" ${on ? "checked" : ""}>
+    <span class="t">${A().esc(nameOf(o))}<small>${A().esc(about(o))}</small></span>${extra}</label>`;
+  const orderPicker = (skip) => { const { esc } = A(), list = A().rows().filter((o) => o.status !== "archived" && !skip.has(o.id)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    return list.length ? `<select class="mny-more" data-more aria-label="Add another order"><option value="">+ Add another order…</option>${list.map((o) => `<option value="${esc(o.id)}">${esc([nameOf(o), about(o)].filter(Boolean).join(" · "))}</option>`).join("")}</select>` : ""; };
+
   let stripeStatus = null;
   const stripeReady = async () => {
     if (stripeStatus) return stripeStatus;
@@ -25,6 +47,12 @@
     .mny-ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#fff;font-size:15px;flex:none}
     .mny-it .t{flex:1;min-width:0}.mny-it .t small{display:block;color:var(--muted);font-size:12px}
     .mny-it .x{border:0;background:none;color:var(--muted);font-size:12px;padding:4px}
+    .mny-it .cov{display:block;font-size:12px;color:var(--muted);margin-top:2px}.mny-it .cov a{color:var(--gold);font-weight:600}
+    .mny-ord{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #F0ECE7;font-size:15px}
+    .mny-ord input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:#A8742A}
+    .mny-ord .t{flex:1;min-width:0}.mny-ord .t small{display:block;color:var(--muted);font-size:12px}
+    .mny-ord input.a{width:92px;flex:none;border:1px solid #d9d2cb;border-radius:10px;padding:8px 10px;font-size:16px;text-align:right;background:#fff;color:var(--ink)}
+    .mny-more{width:100%;border:0;background:none;color:var(--gold);font-weight:600;font-size:14px;padding:12px 0;font-family:inherit}
     .mny-empty{color:var(--muted);font-size:14px;margin:2px 2px 10px}
     .mny-btns{display:grid;gap:8px;margin-bottom:14px}
     .mny-warn{background:#FFF6E5;border:1px solid #F1DDB4;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:10px}
@@ -66,26 +94,42 @@
     if (!document.body.contains(box)) return;
     const invs = data.invoices.filter((i) => i.status !== "void");
     const latest = invs[invs.length - 1];
-    const paid = r2(data.payments.reduce((a, p) => a + Number(p.amount), 0));
-    const total = latest ? r2(latest.total) : r2(r.price || 0);
+    const byId = Object.fromEntries(data.invoices.map((i) => [i.id, i]));
+    const part = (i) => shareOf(i, r.id);
+    const paid = paidBy(data, r.id);
+    const total = latest ? r2(latest.total * part(latest)) : r2(r.price || 0);
     const bal = r2(Math.max(0, total - paid));
     // keep the label on the order list in step
-    r.money = (latest || paid) ? { invoiced: latest ? r2(latest.total) : null, open: data.invoices.filter((i) => i.status === "sent").length, paid } : undefined;
+    r.money = (latest || paid) ? { invoiced: latest ? total : null, open: data.invoices.filter((i) => i.status === "sent").length, paid } : undefined;
     const pill = !total ? "" : paid >= total - 0.004 ? `<span class="mny-pill mny-paid">Paid</span>` : paid > 0 ? `<span class="mny-pill mny-part">Partly paid</span>` : `<span class="mny-pill mny-due">Unpaid</span>`;
     const title = document.getElementById("money-title"); if (title) title.innerHTML = `Payments${pill}`;
+    // when the latest invoice covers several orders, the final invoice and cash are about all of them together
+    let all = null;
+    if (covered(latest)) {
+      const others = await Promise.all(latest.covers.filter((c) => c.id !== r.id).map((c) => A().api.money(c.id).then((d) => paidBy(d, c.id)))).catch(() => null);
+      if (!document.body.contains(box)) return;
+      if (others) { const p = r2(others.reduce((a, x) => a + x, paid)); all = { paid: p, bal: r2(Math.max(0, latest.total - p)) }; }
+    }
+    const split = (i, whole) => (covered(i) ? `${m(whole)} in all, split over ${i.covers.length} orders` : "");
+    const coverLine = (i) => {
+      if (i.status === "void") return "";
+      const c = covered(i); if (!c) return `<span class="cov"><a href="#" data-cover="${esc(i.id)}">Covers another order too?</a></span>`;
+      const o = c.filter((x) => x.id !== r.id).map((x) => rowOf(x.id)).filter(Boolean);
+      return `<span class="cov">${split(i, i.total)}. Also covers ${o.map((x) => `<a href="#/o/${esc(x.id)}">${esc(nameOf(x))}${x.platter ? ` (${esc(about(x))})` : ""}</a>`).join(", ")} · <a href="#" data-cover="${esc(i.id)}">Change</a></span>`;
+    };
     const items = [
       ...data.invoices.map((i) => ({ when: i.created_at, html: i.source === "stripe"
         ? `<div class="mny-it"><span class="mny-ic" style="background:#635BFF">S</span>
           <span class="t">${i.hosted_url ? `<a href="${esc(i.hosted_url)}" target="_blank" rel="noopener" style="color:inherit">Stripe invoice ${esc(i.stripe_number || "")} ↗</a>` : `Stripe invoice ${esc(i.stripe_number || "")}`}
-          <small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "voided" : "open"} · made in Stripe</small></span>
-          <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.total)}</span></div>`
+          <small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "voided" : "open"} · made in Stripe</small>${coverLine(i)}</span>
+          <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.total * part(i))}</span></div>`
         : `<div class="mny-it"><span class="mny-ic" style="background:#C9A56D">✉</span>
-        <span class="t">Invoice HPP-${i.number}${i.kind === "deposit" ? " · deposit" : i.kind === "balance" ? " · balance" : ""}<small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "cancelled" : "sent"}${i.pdf_path ? ` · <a href="#" data-pdf="${esc(i.pdf_path)}" style="color:var(--gold);font-weight:600">PDF</a>` : ""}</small></span>
-        <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.amount_due)}</span>
+        <span class="t">Invoice HPP-${i.number}${i.kind === "deposit" ? " · deposit" : i.kind === "balance" ? " · balance" : ""}<small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "cancelled" : "sent"}${i.pdf_path ? ` · <a href="#" data-pdf="${esc(i.pdf_path)}" style="color:var(--gold);font-weight:600">PDF</a>` : ""}</small>${coverLine(i)}</span>
+        <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.amount_due * part(i))}</span>
         ${i.status === "sent" ? `<button class="x" data-void="${esc(i.id)}" aria-label="Cancel invoice">✕</button>` : ""}</div>` })),
       ...data.payments.map((p) => ({ when: p.paid_at, html: `<div class="mny-it"><span class="mny-ic" style="background:${p.method === "stripe" ? "#635BFF" : "#2E7D4F"}">${p.method === "stripe" ? "💳" : "💵"}</span>
-        <span class="t">${p.method === "stripe" ? "Card (Stripe)" : "Cash"}${p.note ? " · " + esc(p.note) : ""}<small>${day(p.paid_at)}${p.method === "stripe" ? " · recorded automatically" : ""}</small></span>
-        <b>${m(p.amount)}</b>${p.stripe_invoice_id ? "" : `<button class="x" data-unpay="${esc(p.id)}" data-method="${esc(p.method)}" aria-label="Remove payment">✕</button>`}</div>` })),
+        <span class="t">${p.method === "stripe" ? "Card (Stripe)" : "Cash"}${p.note ? " · " + esc(p.note) : ""}<small>${day(p.paid_at)}${p.method === "stripe" ? " · recorded automatically" : ""}${covered(byId[p.invoice_id]) ? " · " + split(byId[p.invoice_id], p.amount) : ""}</small></span>
+        <b>${m(p.amount * part(byId[p.invoice_id]))}</b>${p.stripe_invoice_id ? "" : `<button class="x" data-unpay="${esc(p.id)}" data-method="${esc(p.method)}" aria-label="Remove payment">✕</button>`}</div>` })),
     ].sort((a, b) => String(a.when).localeCompare(String(b.when)));
     box.innerHTML = `
       ${total || paid ? `<div class="mny-tiles"><div><small>Total</small><b>${m(total).replace(".00", "")}</b></div>
@@ -93,18 +137,24 @@
         <div><small>Balance</small><b style="color:${bal ? "#B42318" : "inherit"}">${m(bal).replace(".00", "")}</b></div></div>` : ""}
       ${items.length ? `<div class="mny-list">${items.map((x) => x.html).join("")}</div>` : `<div class="mny-empty">No invoice or payments yet.</div>`}
       <div class="mny-btns">
-        ${r.email ? (latest && bal > 0 && paid > 0 ? `<button class="tool-btn" data-inv="balance">💳 Send final invoice (balance ${m(bal)} + shipping)</button>`
+        ${r.email ? (latest && bal > 0 && paid > 0 ? `<button class="tool-btn" data-inv="balance">💳 Send final invoice (balance ${m(all ? all.bal : bal)}${all ? ` for ${latest.covers.length} orders` : ""} + shipping)</button>`
           : `<button class="tool-btn" data-inv="new">💳 ${latest ? "New invoice" : "Create invoice"}</button>`) : ""}
         <button class="tool-btn" data-cash>💵 Record cash payment</button>
       </div>`;
+    // a change to a shared invoice or its payment touches the other orders' labels too
+    const reload = (shared) => (shared ? A().refreshMoney() : load(r, box));
     box.onclick = async (e) => {
+      const cv = e.target.closest("[data-cover]");
+      if (cv) { e.preventDefault(); openCovers(r, byId[cv.dataset.cover]); return; }
       const v = e.target.closest("[data-void]");
-      if (v) { if (!confirm("Cancel this invoice? Its payment link will stop working.")) return; try { await A().api.voidInvoice(v.dataset.void); load(r, box); } catch { A().toast("Couldn't cancel. Try again."); } return; }
+      if (v) { const c = covered(byId[v.dataset.void]);
+        if (!confirm(`Cancel this invoice${c ? ` for all ${c.length} orders it covers` : ""}? Its payment link will stop working.`)) return; try { await A().api.voidInvoice(v.dataset.void); reload(c); } catch { A().toast("Couldn't cancel. Try again."); } return; }
       const u = e.target.closest("[data-unpay]");
       if (u) {
-        const card = u.dataset.method === "stripe";
+        const card = u.dataset.method === "stripe", pay = data.payments.find((p) => p.id === u.dataset.unpay), c = covered(byId[pay && pay.invoice_id]);
+        if (c && !confirm(`This ${m(pay.amount)} payment covers ${c.length} orders. Removing it takes it off all of them. Continue?`)) return;
         if (!confirm(card ? "Remove this card payment from the records? This does NOT refund the customer (do refunds in Stripe)." : "Remove this cash payment?")) return;
-        try { await A().api.removePayment(u.dataset.unpay); load(r, box); } catch { A().toast("Couldn't remove. Try again."); } return;
+        try { await A().api.removePayment(u.dataset.unpay); reload(c); } catch { A().toast("Couldn't remove. Try again."); } return;
       }
       const pdf = e.target.closest("[data-pdf]");
       if (pdf) {
@@ -118,11 +168,11 @@
       if (iv) {
         if (iv.disabled) return;
         const label = iv.innerHTML; iv.disabled = true; iv.innerHTML = `<span class="spin" style="width:14px;height:14px;vertical-align:-2px;margin-right:8px"></span>Opening invoice…`;
-        try { await openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal, paid } : { latest }, () => load(r, box)); }
+        try { await openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal: all ? all.bal : bal, paid: all ? all.paid : paid } : { latest }, (shared) => reload(shared)); }
         finally { iv.disabled = false; iv.innerHTML = label; }
         return;
       }
-      if (e.target.closest("[data-cash]")) { openCash(r, bal, () => load(r, box)); }
+      if (e.target.closest("[data-cash]")) { openCash(r, bal, all && all.bal > 0 ? { inv: latest, bal: all.bal } : null, (shared) => reload(shared)); }
     };
   }
 
@@ -130,7 +180,6 @@
   async function prefill(r) {
     const lines = [];
     let pr = { products: [], addons: [] }; try { pr = await A().api.prices(); } catch {}
-    const lc = (s) => String(s).toLowerCase();
     const ps = A().piecesOf ? A().piecesOf(r) : [{ platter: r.platter, stand: r.stand, qty: 1 }];
     const many = ps.length > 1;
     const x = (q) => (q > 1 ? ` × ${q}` : "");
@@ -166,6 +215,54 @@
     document.body.appendChild(w); w.querySelector("[data-close]").onclick = () => w.remove(); return w;
   }
 
+  // ---------- which orders an invoice covers ----------
+  async function openCovers(r, inv) {
+    const { esc, toast } = A(), total = r2(inv.total), was = covered(inv);
+    const shown = [r, ...A().rows().filter((o) => (was || []).some((c) => c.id === o.id) || (o.status !== "archived" && sameCustomer(r, o)))]
+      .filter((o, i, list) => list.findIndex((x) => x.id === o.id) === i);
+    const on = new Set(was ? was.map((c) => c.id) : [r.id]), amt = {};
+    if (was) { const parts = splitUp(total, was.map((c) => c.weight)); was.forEach((c, i) => { amt[c.id] = parts[i].toFixed(2); }); }
+    const w = sheet("Orders on this invoice", `
+      <p style="font-size:14px;color:var(--muted);margin:0 0 10px;line-height:1.5">Tick every order that invoice ${esc(inv.stripe_number || "HPP-" + inv.number)} (${m(total)}) pays for. The total and its payments are split between them.</p>
+      <div class="mny-box" data-orders></div>
+      <button class="mny-go" data-save>Save</button>`);
+    const $ = (s) => w.querySelector(s), picked = () => shown.filter((o) => on.has(o.id));
+    const left = () => r2(total - picked().reduce((a, o) => a + (Number(amt[o.id]) || 0), 0));
+    function check() {
+      const n = picked().length, l = left(), bad = n > 1 && (Math.abs(l) > 0.004 || picked().some((o) => !(Number(amt[o.id]) > 0)));
+      const el = $("[data-left]"); if (el) el.textContent = Math.abs(l) > 0.004 ? (l > 0 ? `${m(l)} left to split` : `${m(-l)} too much`) : m(total);
+      $("[data-save]").disabled = !n || bad;
+    }
+    function draw() {
+      const many = on.size > 1;
+      $("[data-orders]").innerHTML = shown.map((o) => orderRow(o, on.has(o.id), many && on.has(o.id) ? `<input class="a" data-amt="${esc(o.id)}" inputmode="decimal" aria-label="Part of the invoice for ${esc(nameOf(o))}" value="${esc(amt[o.id] ?? "")}">` : "")).join("") +
+        orderPicker(new Set(shown.map((o) => o.id))) + (many ? `<div class="mny-total"><span>Invoice total</span><span data-left></span></div>` : "");
+      check();
+    }
+    // split by the website prices of what's on each order
+    let turn = 0;
+    async function resplit() {
+      const mine = ++turn, list = picked(); draw();
+      const prices = await Promise.all(list.map(listPrice)); if (mine !== turn) return;
+      const parts = list.length ? splitUp(total, prices) : []; list.forEach((o, i) => { amt[o.id] = parts[i].toFixed(2); }); draw();
+    }
+    w.addEventListener("input", (e) => { const id = e.target.dataset.amt; if (id) { amt[id] = e.target.value.replace(/[^0-9.]/g, ""); check(); } });
+    w.addEventListener("change", (e) => {
+      const id = e.target.dataset.ord; if (id) { if (e.target.checked) on.add(id); else on.delete(id); resplit(); return; }
+      if (e.target.matches("[data-more]") && e.target.value) { const o = rowOf(e.target.value); shown.push(o); on.add(o.id); resplit(); }
+    });
+    $("[data-save]").onclick = async (e) => {
+      const b = e.currentTarget, list = picked(); b.disabled = true; b.textContent = "Saving…";
+      try {
+        await A().api.setInvoiceOrders(inv.id, list.map((o) => ({ id: o.id, weight: list.length > 1 ? r2(amt[o.id]) : 1 })));
+        w.remove(); toast(list.length > 1 ? `Invoice split over ${list.length} orders` : "Invoice covers one order");
+        if (inv.status !== "void") list.forEach((o) => advance(rowOf(o.id) || o, inv.status === "paid" ? "painting" : "quoted"));
+        A().refreshMoney();
+      } catch { toast("Couldn't save. Try again."); b.disabled = false; b.textContent = "Save"; }
+    };
+    draw();
+  }
+
   // ---------- invoice ----------
   async function openInvoice(r, ctx, done) {
     const { esc, toast } = A();
@@ -176,19 +273,25 @@
       stripeReady(),
       A().api.siteList("site_settings").then((x) => x[0] || {}).catch(() => ({})),
       ctx.latest ? Promise.resolve(null) : prefill(r),
-      A().api.shipments ? A().api.shipments(r.id).catch(() => []) : Promise.resolve([]),
+      A().api.shipments ? Promise.all((covered(ctx.latest) || [{ id: r.id }]).map((c) => A().api.shipments(c.id).catch(() => []))) : Promise.resolve([]),
     ]).then((x) => { shipLabels = x[3] || []; return x; });
+    // the orders this invoice covers. Lines that came from an order carry its id, so they can be taken off again
+    // and decide how the total is split between the orders.
+    const group = new Set(covered(ctx.latest) ? ctx.latest.covers.map((c) => c.id) : [r.id]); group.add(r.id);
+    const started = new Set(group);
+    const own = (ls, id) => ls.map((l) => (/^shipping/i.test(l.label) ? l : { ...l, order: id }));
     // start from the last invoice's lines (discounts become editable discount lines) or from the order
     const fromInvoice = (items) => (items || []).map((i) => (Number(i.amount) < 0
       ? { disc: true, label: String(i.label).replace(/\s*\(\d+(\.\d+)?% off\)$/, ""), value: Math.abs(Number(i.amount)), pct: false }
-      : { label: i.label, amount: i.amount }));
-    let lines = ctx.latest ? fromInvoice(ctx.latest.items) : pre;
+      : { label: i.label, amount: i.amount, order: i.order }));
+    let lines = ctx.latest ? fromInvoice(ctx.latest.items) : own(pre, r.id);
     // shipping usually isn't known for the deposit: make sure the final invoice has a Shipping line to fill in
     if (balanceMode && !lines.some((l) => !l.disc && /shipping/i.test(l.label) && Number(l.amount) > 0)) {
       lines = lines.filter((l) => !(!l.disc && /shipping/i.test(l.label))); lines.push({ label: "Shipping", amount: "" });
     }
     // a label already bought for this order fills the Shipping line
-    const label = [...shipLabels].reverse().find((x) => x.label_url && x.status !== "refunded" && Number(x.rate) > 0);
+    const labels = shipLabels.map((list) => [...list].reverse().find((x) => x.label_url && x.status !== "refunded" && Number(x.rate) > 0)).filter(Boolean);
+    const label = labels.length > 1 ? { carrier: `${labels.length} packages`, rate: r2(labels.reduce((a, x) => a + Number(x.rate), 0)) } : labels[0];
     if (label) {
       const svc = String(label.service || "").replace(/^(FEDEX|UPS)_/i, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
       const shipLabel = `Shipping (${[label.carrier, svc].filter(Boolean).join(" ")})`;
@@ -205,6 +308,7 @@
     let taxOn = taxRate > 0;
     const w = sheet(balanceMode ? "Final invoice" : "Invoice", `
       ${st.key && st.webhook ? "" : `<div class="mny-warn">Card payments aren't connected yet. Finish setup in <b>Edit Website → General → Card payments</b> first.</div>`}
+      <div class="mny-st">Orders on this invoice</div><div class="mny-box" data-orders></div>
       <div class="mny-st">Items</div><div class="mny-box" data-lines></div>
       <div class="mny-st">Ask for</div><div data-ask></div>
       <label class="mny-field">Message (optional)<textarea data-msg placeholder="Hi ${esc((r.name || "").split(" ")[0] || "there")}, here's your invoice…"></textarea></label>
@@ -221,6 +325,35 @@
     const calcText = (l) => (Number(l.value) ? "−" + m(-amountOf(l)) : "");
     const due = () => mode === "full" ? total() : mode === "deposit" ? r2(total() / 2) : mode === "balance" ? r2(Math.max(0, total() - paidSoFar)) : r2(Number(other) || 0);
     const noShipping = () => !lines.some((l) => !l.disc && /shipping/i.test(l.label) && Number(l.amount) > 0);
+    // a final invoice covers the same orders as the invoice before it
+    const offered = [r, ...A().rows().filter((o) => o.id !== r.id && (group.has(o.id) || (!balanceMode && o.status !== "archived" && sameCustomer(r, o))))];
+    function drawOrders() {
+      $("[data-orders]").innerHTML = balanceMode ? offered.map((o) => `<div class="mny-ord"><span class="t">${esc(nameOf(o))}<small>${esc(about(o))}</small></span></div>`).join("")
+        : offered.map((o) => orderRow(o, group.has(o.id), o.id !== r.id && !started.has(o.id) && o.money && o.money.invoiced != null ? `<small style="color:var(--muted)">already invoiced</small>` : "")).join("") + orderPicker(new Set(offered.map((o) => o.id)));
+      const me = [...w.querySelectorAll("[data-ord]")].find((x) => x.dataset.ord === r.id); if (me) me.disabled = true;
+    }
+    const kept = new Set();   // taken off, but its lines (not tied to an order) are still in the list
+    async function toggleOrder(o, on) {
+      if (on) {
+        group.add(o.id);
+        if (kept.delete(o.id)) { drawAsk(); return; }
+        const add = own((await prefill(o)).filter((l) => !/^shipping/i.test(l.label)), o.id); if (!group.has(o.id) || lines.some((l) => l.order === o.id)) return;
+        const at = lines.findIndex((l) => l.disc || /shipping/i.test(l.label)); lines.splice(at < 0 ? lines.length : at, 0, ...add);
+      } else {
+        group.delete(o.id);
+        if (lines.some((l) => l.order === o.id)) lines = lines.filter((l) => l.order !== o.id);
+        else if (started.has(o.id)) { kept.add(o.id); toast("Remove its lines from the items below too"); }
+      }
+      drawLines(); drawAsk();
+    }
+    // each order's part: its own lines, plus its old part of any lines that aren't tied to an order
+    function orderWeights() {
+      const ids = [...group], sum = (f) => lines.filter((l) => !l.disc && !/shipping/i.test(l.label) && f(l)).reduce((a, l) => a + (Number(l.amount) || 0), 0);
+      const loose = ctx.latest ? sum((l) => !group.has(l.order)) : 0;
+      const base = ids.map((id) => (started.has(id) ? shareOf(ctx.latest, id) : 0));
+      const ws = ids.map((id, i) => r2(sum((l) => l.order === id) + loose * base[i]));
+      return ids.map((id, i) => ({ id, weight: ws.every((x) => x > 0) ? ws[i] : 1 }));
+    }
     function drawLines() {
       $("[data-lines]").innerHTML = lines.map((l, i) => l.disc ? `<div class="mny-line mny-disc"><input class="l" data-i="${i}" data-k="label" value="${esc(l.label)}" placeholder="Discount">
           <span class="mny-calc" data-calc="${i}">${calcText(l)}</span>
@@ -246,11 +379,15 @@
       $("[data-send]").disabled = !(st.key && st.webhook) || !(due() > 0);
       // keep the suggested note in step with the numbers, unless it was edited by hand
       const nt = $("[data-note]"), auto = mode === "deposit"
-        ? (noShipping() ? `The remaining ${m(total() - due())}, plus shipping, will be invoiced when your platter is ready to ship.` : `The remaining ${m(total() - due())} is due before shipping.`)
+        ? (noShipping() ? `The remaining ${m(total() - due())}, plus shipping, will be invoiced when your ${group.size > 1 ? "platters are" : "platter is"} ready to ship.` : `The remaining ${m(total() - due())} is due before shipping.`)
         : "";
       if (!nt.dataset.edited) nt.value = auto;
     }
-    drawLines(); drawAsk();
+    drawOrders(); drawLines(); drawAsk();
+    w.addEventListener("change", (e) => {
+      const id = e.target.dataset.ord; if (id) { toggleOrder(rowOf(id), e.target.checked); return; }
+      if (e.target.matches("[data-more]") && e.target.value) { const o = rowOf(e.target.value); offered.push(o); toggleOrder(o, true); drawOrders(); }
+    });
     w.addEventListener("input", (e) => {
       const el = e.target;
       if (el.dataset.k) {
@@ -273,7 +410,7 @@
       if (e.target.closest("[data-send]")) {
         const items = lines.map((l) => l.disc
             ? (Number(l.value) ? { label: (String(l.label).trim() || "Discount") + (l.pct ? ` (${Number(l.value)}% off)` : ""), amount: amountOf(l) } : null)
-            : (String(l.label).trim() && l.amount !== "" && Number.isFinite(Number(l.amount)) ? { label: String(l.label).trim(), amount: r2(l.amount) } : null))
+            : (String(l.label).trim() && l.amount !== "" && Number.isFinite(Number(l.amount)) ? { label: String(l.label).trim(), amount: r2(l.amount), ...(group.size > 1 && group.has(l.order) ? { order: l.order } : {}) } : null))
           .filter(Boolean);
         if (!items.length) { toast("Add at least one line with a price"); return; }
         const sub = r2(items.reduce((a, l) => a + l.amount, 0)), tot = r2(sub + (taxOn ? r2(sub * taxRate / 100) : 0)), amt = due();
@@ -284,32 +421,42 @@
         if (settles && !hasShipping && !confirm(`Send this ${balanceMode ? "final " : ""}invoice without a shipping charge?\n\nIt will pay the order in full. Tap Cancel to add shipping first.`)) return;
         const b = $("[data-send]"); b.disabled = true; b.textContent = "Sending…";
         try {
-          const res = await A().api.gmail({ action: "send_invoice", inquiry_id: r.id, items, amount_due: amt, tax: taxOn, tax_rate: taxRate,
+          const orders = orderWeights(), many = orders.length > 1;
+          const res = await A().api.gmail({ action: "send_invoice", inquiry_id: r.id, ...(many ? { orders } : {}), items, amount_due: amt, tax: taxOn, tax_rate: taxRate,
             kind: mode === "other" ? "custom" : mode, message: $("[data-msg]").value.trim(), note: $("[data-note]").value.trim() });
           w.remove(); toast(`Invoice HPP-${res.invoice.number} sent`);
-          r.price = tot; advance(r, "quoted"); done(); A().reloadThread && A().reloadThread(r.id);
+          const parts = splitUp(tot, orders.map((o) => o.weight));
+          orders.forEach((o, i) => { const x = o.id === r.id ? r : rowOf(o.id); if (x) { x.price = parts[i]; advance(x, "quoted"); } });
+          done(many || covered(ctx.latest)); A().reloadThread && A().reloadThread(r.id);
         } catch (err) { toast(err.message || "Couldn't send. Try again."); b.disabled = false; drawAsk(); }
       }
     });
   }
 
   // ---------- cash ----------
-  function openCash(r, bal, done) {
+  // shared: { inv, bal } when the order's latest invoice covers several orders and isn't paid yet
+  function openCash(r, bal, shared, done) {
     const { toast } = A();
     const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    let forAll = !!shared;
+    const start = () => { const b = forAll ? shared.bal : bal; return b > 0 ? b.toFixed(2) : ""; };
     const w = sheet("Cash payment", `
-      <label class="mny-field">Amount<input data-amt inputmode="decimal" value="${bal > 0 ? bal.toFixed(2) : ""}" placeholder="$0"></label>
+      ${shared ? `<div class="mny-seg"><button type="button" data-for="all" aria-pressed="true">All ${shared.inv.covers.length} orders on the invoice</button><button type="button" data-for="one" aria-pressed="false">Only this order</button></div>` : ""}
+      <label class="mny-field">Amount<input data-amt inputmode="decimal" value="${start()}" placeholder="$0"></label>
       <label class="mny-field">Date<input data-date type="date" value="${today}"></label>
       <label class="mny-field">Note (optional)<input data-note placeholder="e.g. Paid at pickup"></label>
       <button class="mny-go" data-save>Save payment</button>`);
+    w.querySelectorAll("[data-for]").forEach((b) => { b.onclick = () => {
+      forAll = b.dataset.for === "all"; w.querySelectorAll("[data-for]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); w.querySelector("[data-amt]").value = start(); }; });
     w.querySelector("[data-save]").onclick = async () => {
       const amt = r2(String(w.querySelector("[data-amt]").value).replace(/[^0-9.]/g, ""));
       if (!(amt > 0)) { toast("Enter the amount"); return; }
       const d = w.querySelector("[data-date]").value;
       try {
-        await A().api.addPayment({ inquiry_id: r.id, amount: amt, method: "cash", note: w.querySelector("[data-note]").value.trim() || null,
+        await A().api.addPayment({ ...(forAll ? { inquiry_id: shared.inv.inquiry_id, invoice_id: shared.inv.id } : { inquiry_id: r.id }), amount: amt, method: "cash", note: w.querySelector("[data-note]").value.trim() || null,
           paid_at: d ? new Date(d + "T12:00:00").toISOString() : new Date().toISOString() });
-        w.remove(); toast(`Cash payment of ${m(amt)} saved`); advance(r, "painting"); done();
+        w.remove(); toast(`Cash payment of ${m(amt)} saved`);
+        (forAll ? shared.inv.covers.map((c) => rowOf(c.id)).filter(Boolean) : [r]).forEach((o) => advance(o, "painting")); done(!!shared);
       } catch { toast("Couldn't save. Try again."); }
     };
   }

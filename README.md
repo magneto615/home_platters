@@ -93,6 +93,8 @@ Project **home-platters** (dashboard: `https://supabase.com/dashboard/project/hj
 |---|---|---|
 | `inquiries` | Orders: contact details, platter, stand, message, photos, status, price, tracking, notes, email flags | Signed-in users |
 | `invoices`, `payments` | Invoices (numbers from 1001, Stripe-synced ones too) and payments (card, cash, Stripe) | Signed-in users |
+| `invoice_orders` | Which orders an invoice covers and each one's part of it. Only filled when an invoice covers several | Signed-in users |
+| `invoice_shares` (view) | Every invoice's order(s) with each one's share (0 to 1) | Signed-in users |
 | `order_money` (view) | Per order: invoiced, open invoices, paid | Signed-in users |
 | `shipments` | Labels and trackers bought through EasyPost | Signed-in users |
 | `site_products`, `site_addons`, `site_gallery` | Products/prices, stands, gallery photos | Public (visible rows) |
@@ -155,6 +157,11 @@ myaccount.google.com → Security → Third-party apps (signed in as order@).
 
 **Card payments (Stripe)** — Edit Website → General → **Card payments**: connection status, sales-tax
 rate and label, sync Stripe invoices, attach unmatched invoices to orders.
+
+**One invoice for several orders** — in an order's Payments tab, tap **Covers another order too?** under an invoice
+(app or Stripe) and tick the orders it pays for. The total is split by website prices, and the amounts can be changed.
+The Invoice screen can also bill several orders at once. Each order then shows its own part of the invoice and of every
+payment, and the labels, statuses, Profit and backups follow. The orders themselves stay separate.
 
 **Shipping (EasyPost)** — in an order's Shipping tab. Labels are 4×6 PDFs. Tapping "Label" opens a sheet that makes a letter-size PDF with the label at its true 4×6 size (always sideways in the top half of the sheet; saved under `invoices/labels/`, opened with a signed link) so the phone doesn't blow the 4×6 PDF up to fill the page. Void lives in that sheet, not on the list. An unused label can be voided (after a confirm; the app checks the carrier tracking first and refuses once the package has been scanned)
 for a refund to the EasyPost balance (about 30 days).

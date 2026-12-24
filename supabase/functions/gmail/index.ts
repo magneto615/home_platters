@@ -716,9 +716,15 @@ Deno.serve(async (req) => {
 
       // "Ask for a review": designed email with a button to the Google review page
       // Invoice with a "Pay by card" button (Stripe, via homepaintedplatters.com/pay.html)
+      // body.orders = [{ id, weight }] when it covers several orders (inquiry_id, the one it's emailed for, is among them)
       case "send_invoice": {
+        const covers: Dict[] = (Array.isArray(body.orders) ? body.orders : []).slice(0, 20)
+          .map((o: Dict) => ({ id: String(o?.id ?? ""), weight: Math.round(Number(o?.weight) * 100) / 100 }));
+        if (covers.length && (!covers.every((o) => o.weight > 0) || !covers.some((o) => o.id === body.inquiry_id))) return json({ error: "Couldn't read which orders this invoice covers." }, 400);
+        const shared = covers.length > 1, orderIds = shared ? covers.map((o) => o.id) : [body.inquiry_id];
+        // a line keeps the order it came from, so a later invoice can start from the same lines
         const items = (Array.isArray(body.items) ? body.items : []).slice(0, 20)
-          .map((i: Dict) => ({ label: String(i.label ?? "").trim().slice(0, 120), amount: Math.round(Number(i.amount) * 100) / 100 }))
+          .map((i: Dict) => ({ label: String(i.label ?? "").trim().slice(0, 120), amount: Math.round(Number(i.amount) * 100) / 100, ...(shared && orderIds.includes(i.order) ? { order: i.order } : {}) }))
           .filter((i: Dict) => i.label && Number.isFinite(i.amount));
         const r2 = (n: number) => Math.round(n * 100) / 100;
         const subtotal = r2(items.reduce((a: number, i: Dict) => a + i.amount, 0));
@@ -732,13 +738,17 @@ Deno.serve(async (req) => {
         if (!(due > 0) || due > total + 0.001) return json({ error: "The amount due must be more than $0 and not more than the total." }, 400);
         const { data: inq } = await admin.from("inquiries").select("id,email,name,platter,address").eq("id", body.inquiry_id).maybeSingle();
         if (!inq?.email) return json({ error: "This order has no email address." }, 400);
-        const { data: pays } = await admin.from("payments").select("amount").eq("inquiry_id", inq.id);
-        const paidSoFar = r2((pays ?? []).reduce((a: number, p: Dict) => a + Number(p.amount), 0));
+        const { data: pays } = await admin.from("order_money").select("paid").in("inquiry_id", orderIds);
+        const paidSoFar = r2((pays ?? []).reduce((a: number, p: Dict) => a + Number(p.paid), 0));
         const { data: inv, error: ie } = await admin.from("invoices")
           .insert({ inquiry_id: inq.id, items, subtotal, tax_rate: taxRate || null, tax_amount: tax || null, total, amount_due: due, kind,
             note: body.note ? String(body.note).slice(0, 400) : null })
           .select("id,number,token,created_at").single();
         if (ie || !inv) return json({ error: "Couldn't create the invoice." }, 500);
+        if (shared) {
+          const { error: ce } = await admin.rpc("set_invoice_orders", { p_invoice: inv.id, p_orders: covers });
+          if (ce) { console.error("invoice orders", ce); await admin.from("invoices").delete().eq("id", inv.id); return json({ error: "Couldn't link the invoice to its orders." }, 500); }
+        }
         const first = niceFirstName(inq.name);
         const dueLabel = kind === "deposit" ? "Deposit due now" : kind === "balance" ? "Balance due now" : "Due now";
         const taxLabel = String(s.tax_label || "Sales tax");
@@ -771,7 +781,14 @@ Deno.serve(async (req) => {
           attachments: pdfB64 ? [{ filename: `Invoice HPP-${inv.number}.pdf`, mimeType: "application/pdf", data: pdfB64 }] : [],
         });
         const full = await gmail(token, `messages/${sent.id}?format=full`);
-        await admin.from("inquiries").update({ last_email_at: new Date().toISOString(), price: total }).eq("id", inq.id);
+        await admin.from("inquiries").update({ last_email_at: new Date().toISOString(), ...(shared ? {} : { price: total }) }).eq("id", inq.id);
+        if (shared) { // each order's price is its part of the total (the last one takes the rounding)
+          const sum = covers.reduce((a, o) => a + o.weight, 0); let left = total;
+          for (const [i, o] of covers.entries()) {
+            const part = i === covers.length - 1 ? r2(left) : r2(total * o.weight / sum); left -= part;
+            await admin.from("inquiries").update({ price: part }).eq("id", o.id);
+          }
+        }
         return json({ ok: true, message: parseMessage(full, auth.email), invoice: { id: inv.id, number: inv.number, pdf_path: pdfPath } });
       }
 

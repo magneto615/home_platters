@@ -101,10 +101,15 @@ async function upsertStripeInvoice(si: Dict, notify = false) {
     const { data: mine } = await admin.from("payments").select("id").eq("invoice_id", invId).limit(1);
     if (!mine?.length) {
       const amount = (si.total ?? 0) / 100;
-      const { data: loose } = inquiryId ? await admin.from("payments").select("id,amount").eq("inquiry_id", inquiryId)
+      // every order the invoice covers: cash may be recorded on any of them, or a part on each
+      const { data: links } = await admin.from("invoice_orders").select("inquiry_id").eq("invoice_id", invId);
+      const orderIds = links?.length ? links.map((l: Dict) => l.inquiry_id) : inquiryId ? [inquiryId] : [];
+      const { data: loose } = orderIds.length ? await admin.from("payments").select("id,amount").in("inquiry_id", orderIds)
         .is("invoice_id", null).neq("method", "stripe").order("paid_at") : { data: [] };
-      const match = (loose ?? []).find((p: Dict) => Math.abs(Number(p.amount) - amount) <= 1);
-      if (match) await admin.from("payments").update({ invoice_id: invId }).eq("id", match.id);
+      const near = (n: number) => Math.abs(n - amount) <= 1;
+      const one = (loose ?? []).find((p: Dict) => near(Number(p.amount)));
+      const match = one ? [one] : near((loose ?? []).reduce((a: number, p: Dict) => a + Number(p.amount), 0)) ? loose! : [];
+      if (match.length) await admin.from("payments").update({ invoice_id: invId }).in("id", match.map((p: Dict) => p.id));
       else if (inquiryId) await admin.from("payments").insert({
         inquiry_id: inquiryId, invoice_id: invId, amount, method: "cash",
         note: `Marked paid outside Stripe (${si.number ?? "invoice"})`, paid_at: paidAt ?? new Date().toISOString(),

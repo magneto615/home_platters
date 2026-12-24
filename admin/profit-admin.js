@@ -103,11 +103,45 @@
     const app = iv.filter((i) => i.source !== "stripe");
     return r2(iv.filter((i) => i.source === "stripe").concat(app.length ? [app[app.length - 1]] : []).reduce((a, i) => a + (Number(i.total) || 0), 0));
   }
-  // a short warning when the order's plates and what was invoiced don't match (count or sizes)
+  // An invoice that covers several orders (covers: [{ id, weight }]) becomes one invoice per order, each with that
+  // order's part of the amounts, and so does every payment on it. "whole" keeps the original for the plate check.
+  function perOrder(d) {
+    const byId = Object.fromEntries(d.invoices.map((i) => [i.id, i]));
+    const parts = (i) => { const c = i && i.covers && i.covers.length > 1 ? i.covers : null; if (!c) return null;
+      const sum = c.reduce((a, x) => a + x.weight, 0); return c.map((x) => ({ id: x.id, share: x.weight / sum })); };
+    return {
+      invoices: d.invoices.flatMap((i) => { const ps = parts(i); if (!ps) return [i];
+        return ps.map(({ id, share }) => ({ ...i, inquiry_id: id, whole: i, total: Number(i.total) * share, tax_amount: i.tax_amount == null ? null : Number(i.tax_amount) * share,
+          items: (Array.isArray(i.items) ? i.items : []).map((l) => ({ ...l, amount: Number(l.amount) * share })) })); }),
+      payments: d.payments.flatMap((p) => { const ps = parts(byId[p.invoice_id]); return ps ? ps.map(({ id, share }) => ({ ...p, inquiry_id: id, amount: Number(p.amount) * share, share })) : [p]; }),
+    };
+  }
+  // the card fee on a payment; its fixed part is shared too when the payment covers several orders
+  const cardFee = (p, c) => Number(p.amount) * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0) * (p.share || 1);
+  // every order that shares an invoice with this one (itself included)
+  function together(o) {
+    const ids = new Set([o.id]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const i of data.invoices) if (i.whole && ids.has(i.inquiry_id)) for (const c of i.whole.covers) if (!ids.has(c.id)) { ids.add(c.id); grew = true; }
+    }
+    return data.orders.filter((x) => ids.has(x.id));
+  }
+  // a short warning when the order's plates and what was invoiced don't match (count or sizes).
+  // Orders on a shared invoice are checked together.
   function plateCheck(o, iv) {
-    const inv = invoicedShapes(iv); if (!inv.length) return "";
-    const mine = plates(o).flatMap((p) => Array(Math.max(1, Number(p.qty) || 1)).fill(shapeOf(p.platter) || "?"));
-    if (inv.length !== mine.length) return `invoice has ${inv.length} plate${inv.length === 1 ? "" : "s"}, order has ${mine.length}`;
+    const all = together(o), many = all.length > 1;
+    if (many) {
+      // each order's own list first (only the latest app invoice counts), then every invoice once, with its full amounts
+      const use = all.flatMap((x) => {
+        const l = data.invoices.filter((i) => i.inquiry_id === x.id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+        return l.filter((i) => i.source === "stripe").concat(l.filter((i) => i.source !== "stripe").slice(-1));
+      });
+      iv = [...new Map(use.map((i) => [i.id, i.whole || i])).values()];
+    }
+    const inv = many ? iv.flatMap((i) => invoicedShapes([i])) : invoicedShapes(iv); if (!inv.length) return "";
+    const mine = all.flatMap(plates).flatMap((p) => Array(Math.max(1, Number(p.qty) || 1)).fill(shapeOf(p.platter) || "?"));
+    if (inv.length !== mine.length) return `invoice has ${inv.length} plate${inv.length === 1 ? "" : "s"}, ${many ? `its ${all.length} orders have` : "order has"} ${mine.length}`;
     const a = mine.slice().sort().join(), b = inv.slice().sort().join();
     if (a === b || inv.includes("?") || mine.includes("?")) return "";
     const extra = inv.filter((x) => { const i = mine.indexOf(x); if (i < 0) return true; mine.splice(i, 1); return false; });
@@ -148,7 +182,7 @@
         tax += invTax * share; shipIn += shipLine * share;
       }
       tax = r2(tax); shipIn = r2(shipIn);
-      const card = r2(ps.filter((p) => p.method === "stripe").reduce((a, p) => a + Number(p.amount) * (Number(c.card_pct) || 0) / 100 + (Number(c.card_fixed) || 0), 0));
+      const card = r2(ps.filter((p) => p.method === "stripe").reduce((a, p) => a + cardFee(p, c), 0));
       const shipBought = r2((ships[o.id] || []).filter((s) => s.status !== "refunded" && Number(s.rate) > 0).reduce((a, s) => a + Number(s.rate), 0));
       const isSet = (map, k) => map[k] != null && map[k] !== "";
       let pieces = 0, blank = 0, stand = 0, missing = false;
@@ -161,7 +195,8 @@
       blank = r2(blank); stand = r2(stand);
       // shipping charged but no label bought in the app (e.g. paid at the post office): count the label at what the customer paid
       let ship = shipBought, noLabel = false;
-      if (!(ships[o.id] || []).some((s) => s.status !== "refunded" && Number(s.rate) > 0) && shipIn > 0) { ship = shipIn; noLabel = true; }
+      // (orders on one invoice may go out under one label, so a label on any of them counts)
+      if (!together(o).some((x) => (ships[x.id] || []).some((s) => s.status !== "refunded" && Number(s.rate) > 0)) && shipIn > 0) { ship = shipIn; noLabel = true; }
       const owed = iv.length ? invoicedTotal(iv) : 0;
       const check = [plateCheck(o, iv), owed > 0 && paid > owed + 0.5 ? `paid ${m(paid - owed)} more than invoiced, check for a double payment` : ""].filter(Boolean).join(" · ");
       const sales = r2(paid - tax);   // everything that came in except sales tax (shipping charged included)
@@ -206,7 +241,7 @@
       else { sales = owed = list; from = "website prices"; }
       const ship = sh.reduce((a, x) => a + Number(x.rate), 0) || shipIn;
       const supplies = perShip * Math.max(1, sh.length);
-      const card = ps.filter((p) => p.method === "stripe").reduce((a, p) => a + fee(Number(p.amount)), 0) + fee(owed - paid);
+      const card = ps.filter((p) => p.method === "stripe").reduce((a, p) => a + cardFee(p, c), 0) + fee(r2(owed - paid));
       const costs = r2(blank + stand + supplies + ship + card);
       out.push({ o, from, paid, sales: r2(sales), costs, profit: r2(sales - costs), missing });
     }
@@ -239,7 +274,7 @@
   async function load(force) {
     if (data && !force) return data;
     const [d, pr] = await Promise.all([api.profitData(), api.prices ? api.prices() : { products: [], addons: [] }]);
-    data = { ...d, costs: costsOf(d.costs), products: pr.products || [], addons: pr.addons || [] };
+    data = { ...d, ...perOrder(d), costs: costsOf(d.costs), products: pr.products || [], addons: pr.addons || [] };
     return data;
   }
 
