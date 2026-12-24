@@ -70,6 +70,21 @@ async function matchOrder(email: string | null, createdIso: string) {
   return (b?.id as string) ?? null;
 }
 
+// An invoice marked paid outside Stripe: which cash already recorded on its orders pays for it (link), and how much
+// is still missing and has to be recorded (add). mine = payments already on the invoice; loose = cash on no invoice.
+function cashPlan(total: number, invoiceCreated: string, mine: Dict[], loose: Dict[]): { link: string[]; add: number } {
+  const sum = (l: Dict[]) => l.reduce((a, p) => a + Number(p.amount), 0), near = (a: number, b: number) => Math.abs(a - b) <= 1;
+  const need = Math.round((total - sum(mine)) * 100) / 100;
+  if (need <= 1) return { link: [], add: 0 };
+  const one = loose.find((p) => near(Number(p.amount), need));
+  if (one) return { link: [one.id], add: 0 };
+  if (near(sum(loose), need)) return { link: loose.map((p) => p.id), add: 0 };
+  // part payments: only cash from the invoice's day on, and only if it's less than what's due
+  const since = loose.filter((p) => String(p.paid_at).slice(0, 10) >= invoiceCreated.slice(0, 10)), part = sum(since);
+  if (part > need) return { link: [], add: need };
+  return { link: since.map((p) => p.id), add: near(part, need) ? 0 : Math.round((need - part) * 100) / 100 };
+}
+
 // returns "skipped" (drafts), "matched" or "unmatched"; notify=true sends a phone notification for new payments
 async function upsertStripeInvoice(si: Dict, notify = false) {
   if (!si?.id || si.status === "draft") return "skipped";
@@ -98,23 +113,19 @@ async function upsertStripeInvoice(si: Dict, notify = false) {
   // with no invoice to this invoice if there is one, else record it as cash. Never a card payment, so no card fee.
   if (status === "paid" && invId && si.paid_out_of_band) {
     await admin.from("payments").delete().eq("stripe_invoice_id", si.id).eq("method", "stripe");
-    const { data: mine } = await admin.from("payments").select("id").eq("invoice_id", invId).limit(1);
-    if (!mine?.length) {
-      const amount = (si.total ?? 0) / 100;
-      // every order the invoice covers: cash may be recorded on any of them, or a part on each
-      const { data: links } = await admin.from("invoice_orders").select("inquiry_id").eq("invoice_id", invId);
-      const orderIds = links?.length ? links.map((l: Dict) => l.inquiry_id) : inquiryId ? [inquiryId] : [];
-      const { data: loose } = orderIds.length ? await admin.from("payments").select("id,amount").in("inquiry_id", orderIds)
-        .is("invoice_id", null).neq("method", "stripe").order("paid_at") : { data: [] };
-      const near = (n: number) => Math.abs(n - amount) <= 1;
-      const one = (loose ?? []).find((p: Dict) => near(Number(p.amount)));
-      const match = one ? [one] : near((loose ?? []).reduce((a: number, p: Dict) => a + Number(p.amount), 0)) ? loose! : [];
-      if (match.length) await admin.from("payments").update({ invoice_id: invId }).in("id", match.map((p: Dict) => p.id));
-      else if (inquiryId) await admin.from("payments").insert({
-        inquiry_id: inquiryId, invoice_id: invId, amount, method: "cash",
-        note: `Marked paid outside Stripe (${si.number ?? "invoice"})`, paid_at: paidAt ?? new Date().toISOString(),
-      });
-    }
+    const { data: mine } = await admin.from("payments").select("id,amount").eq("invoice_id", invId);
+    // every order the invoice covers: cash may be recorded on any of them, or a part on each
+    const { data: links } = await admin.from("invoice_orders").select("inquiry_id").eq("invoice_id", invId);
+    const orderIds = links?.length ? links.map((l: Dict) => l.inquiry_id) : inquiryId ? [inquiryId] : [];
+    const { data: loose } = orderIds.length ? await admin.from("payments").select("id,amount,paid_at").in("inquiry_id", orderIds)
+      .is("invoice_id", null).neq("method", "stripe").order("paid_at") : { data: [] };
+    const plan = cashPlan((si.total ?? 0) / 100, created, mine ?? [], loose ?? []);
+    if (plan.link.length) await admin.from("payments").update({ invoice_id: invId }).in("id", plan.link);
+    // stripe_invoice_id is unique, so two Stripe events arriving together can't both record the rest
+    if (plan.add > 0 && inquiryId) await admin.from("payments").insert({
+      inquiry_id: inquiryId, invoice_id: invId, amount: plan.add, method: "cash", stripe_invoice_id: si.id,
+      note: `Marked paid outside Stripe (${si.number ?? "invoice"})`, paid_at: paidAt ?? new Date().toISOString(),
+    });
     return inquiryId ? "matched" : "unmatched";
   }
   if (status === "paid" && invId && (si.amount_paid ?? 0) > 0) {

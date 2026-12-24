@@ -137,11 +137,16 @@ revoke all on public.invoice_orders, public.invoice_shares from anon;
 grant select, insert, update, delete on public.invoice_orders to authenticated, service_role;
 grant select on public.invoice_shares to authenticated, service_role;
 
--- per order: its part of the latest invoice, and its part of what's been paid
+-- per order: its part of what's been invoiced, and its part of what's been paid.
+-- Every Stripe invoice is its own charge. A final invoice made in the app repeats the deposit invoice's lines, so only
+-- the latest app one counts, and it replaces Stripe invoices from before it that are still open (chargedInvoices in the app).
 create or replace view public.order_money with (security_invoker = true) as
 select q.id as inquiry_id,
-       (select round(i.total * s.share, 2)::numeric(10,2) from public.invoice_shares s join public.invoices i on i.id = s.invoice_id
-         where s.inquiry_id = q.id and i.status <> 'void' order by i.created_at desc limit 1) as invoiced,
+       (select round(sum(i.total * s.share), 2)::numeric(10,2) from public.invoice_shares s join public.invoices i on i.id = s.invoice_id
+         where s.inquiry_id = q.id and i.status <> 'void'
+           and not exists (select 1 from public.invoice_shares s2 join public.invoices later on later.id = s2.invoice_id
+             where s2.inquiry_id = q.id and later.source <> 'stripe' and later.status <> 'void' and later.created_at > i.created_at
+               and not (i.source = 'stripe' and i.status = 'paid'))) as invoiced,
        (select count(*) from public.invoice_shares s join public.invoices i on i.id = s.invoice_id
          where s.inquiry_id = q.id and i.status = 'sent') as open_invoices,
        round(coalesce((select sum(p.amount) from public.payments p where p.inquiry_id = q.id

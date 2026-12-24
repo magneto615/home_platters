@@ -84,10 +84,10 @@
     return /plate|platter/.test(s) ? "?" : null;
   };
   const SHAPE_NAME = { 9: '9" plate', 11: '11" plate', oval: "oval", rect: "rectangle", wavy: "wavy", "?": "platter" };
-  // the plates the invoices charged for. A final invoice made in the app repeats the deposit invoice's lines,
-  // so only the latest app invoice counts; invoices made in Stripe itself are each their own charge.
+  const charged = A.chargedInvoices;   // which invoices count (see index.html)
+  // the plates the invoices charged for
   function invoicedShapes(iv) {
-    const app = iv.filter((i) => i.source !== "stripe"), list = iv.filter((i) => i.source === "stripe").concat(app.length ? [app[app.length - 1]] : []);
+    const list = charged(iv);
     const out = [];
     for (const inv of list) for (const l of Array.isArray(inv.items) ? inv.items : []) {
       const sh = shapeOf(l.label), amt = Number(l.amount) || 0; if (!sh || amt <= 0) continue;
@@ -98,10 +98,9 @@
     }
     return out;
   }
-  // what the order's invoices ask for in all (same rule: Stripe invoices each count, plus the latest app invoice)
+  // what the order's invoices ask for in all (same rule)
   function invoicedTotal(iv) {
-    const app = iv.filter((i) => i.source !== "stripe");
-    return r2(iv.filter((i) => i.source === "stripe").concat(app.length ? [app[app.length - 1]] : []).reduce((a, i) => a + (Number(i.total) || 0), 0));
+    return r2(charged(iv).reduce((a, i) => a + (Number(i.total) || 0), 0));
   }
   // An invoice that covers several orders (covers: [{ id, weight }]) becomes one invoice per order, each with that
   // order's part of the amounts, and so does every payment on it. "whole" keeps the original for the plate check.
@@ -132,10 +131,10 @@
   function plateCheck(o, iv) {
     const all = together(o), many = all.length > 1;
     if (many) {
-      // each order's own list first (only the latest app invoice counts), then every invoice once, with its full amounts
+      // each order's own list first, then every invoice once, with its full amounts
       const use = all.flatMap((x) => {
         const l = data.invoices.filter((i) => i.inquiry_id === x.id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-        return l.filter((i) => i.source === "stripe").concat(l.filter((i) => i.source !== "stripe").slice(-1));
+        return charged(l);
       });
       iv = [...new Map(use.map((i) => [i.id, i.whole || i])).values()];
     }
@@ -162,7 +161,7 @@
       const iv = (invs[o.id] || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
       const latest = iv[iv.length - 1];
       const openInv = iv.some((i) => i.status === "sent");
-      const full = !openInv && (!latest || paid >= Number(latest.total) - 0.01);
+      const full = !openInv && (!latest || paid >= invoicedTotal(iv) - 0.01);
       const last = ps.reduce((a, p) => (String(p.paid_at) > a ? String(p.paid_at) : a), "");
       if (!full) { open.push({ o, paid, last }); continue; }
       // Each payment is split by the invoice it paid (cash with no invoice: the order's latest invoice made in the app):
@@ -231,7 +230,7 @@
       }
       let sales, owed, shipIn = 0, from;
       if (iv.length) {
-        const app = iv.filter((i) => i.source !== "stripe"), use = iv.filter((i) => i.source === "stripe").concat(app.length ? [app[app.length - 1]] : []);
+        const use = charged(iv);
         owed = use.reduce((a, i) => a + (Number(i.total) || 0), 0);
         const tax = use.reduce((a, i) => { const lines = Array.isArray(i.items) ? i.items : [];
           return a + (i.tax_amount != null ? Number(i.tax_amount) : Math.max(0, Number(i.total) - lines.reduce((b, l) => b + (Number(l.amount) || 0), 0))); }, 0);
