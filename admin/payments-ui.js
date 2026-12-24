@@ -10,6 +10,7 @@
   const covered = (i) => (i && i.covers && i.covers.length > 1 ? i.covers : null);
   const shareOf = (i, id) => { const c = covered(i); if (!c) return 1; const me = c.find((x) => x.id === id); return me ? me.weight / c.reduce((a, x) => a + x.weight, 0) : 0; };
   const paidBy = (data, id) => { const by = Object.fromEntries(data.invoices.map((i) => [i.id, i])); return r2(data.payments.reduce((a, p) => a + Number(p.amount) * shareOf(by[p.invoice_id], id), 0)); };
+  const owedBy = (data, id) => r2(A().chargedInvoices(data.invoices).reduce((a, i) => a + Number(i.total) * shareOf(i, id), 0));
   const rowOf = (id) => A().rows().find((x) => x.id === id);
   const nameOf = (o) => (o && (o.name || o.email)) || "Order";
   const about = (o) => [A().piecesText ? A().piecesText(o) : o.platter, String(o.address || "").split(",")[0]].filter(Boolean).join(" · ");
@@ -97,7 +98,7 @@
     const byId = Object.fromEntries(data.invoices.map((i) => [i.id, i]));
     const part = (i) => shareOf(i, r.id);
     const paid = paidBy(data, r.id);
-    const total = latest ? r2(latest.total * part(latest)) : r2(r.price || 0);
+    const total = latest ? owedBy(data, r.id) : r2(r.price || 0);
     const bal = r2(Math.max(0, total - paid));
     // keep the label on the order list in step
     r.money = (latest || paid) ? { invoiced: latest ? total : null, open: data.invoices.filter((i) => i.status === "sent").length, paid } : undefined;
@@ -106,9 +107,9 @@
     // when the latest invoice covers several orders, the final invoice and cash are about all of them together
     let all = null;
     if (covered(latest)) {
-      const others = await Promise.all(latest.covers.filter((c) => c.id !== r.id).map((c) => A().api.money(c.id).then((d) => paidBy(d, c.id)))).catch(() => null);
+      const others = await Promise.all(latest.covers.filter((c) => c.id !== r.id).map((c) => A().api.money(c.id).then((d) => ({ paid: paidBy(d, c.id), owed: owedBy(d, c.id) })))).catch(() => null);
       if (!document.body.contains(box)) return;
-      if (others) { const p = r2(others.reduce((a, x) => a + x, paid)); all = { paid: p, bal: r2(Math.max(0, latest.total - p)) }; }
+      if (others) { all = { bal: r2(Math.max(0, others.reduce((a, x) => a + x.owed - x.paid, total - paid))) }; }
     }
     const split = (i, whole) => (covered(i) ? `${m(whole)} in all, split over ${i.covers.length} orders` : "");
     const coverLine = (i) => {
@@ -129,7 +130,7 @@
         ${i.status === "sent" ? `<button class="x" data-void="${esc(i.id)}" aria-label="Cancel invoice">✕</button>` : ""}</div>` })),
       ...data.payments.map((p) => ({ when: p.paid_at, html: `<div class="mny-it"><span class="mny-ic" style="background:${p.method === "stripe" ? "#635BFF" : "#2E7D4F"}">${p.method === "stripe" ? "💳" : "💵"}</span>
         <span class="t">${p.method === "stripe" ? "Card (Stripe)" : "Cash"}${p.note ? " · " + esc(p.note) : ""}<small>${day(p.paid_at)}${p.method === "stripe" ? " · recorded automatically" : ""}${covered(byId[p.invoice_id]) ? " · " + split(byId[p.invoice_id], p.amount) : ""}</small></span>
-        <b>${m(p.amount * part(byId[p.invoice_id]))}</b>${p.stripe_invoice_id ? "" : `<button class="x" data-unpay="${esc(p.id)}" data-method="${esc(p.method)}" aria-label="Remove payment">✕</button>`}</div>` })),
+        <b>${m(p.amount * part(byId[p.invoice_id]))}</b>${p.stripe_invoice_id && p.method === "stripe" ? "" : `<button class="x" data-unpay="${esc(p.id)}" data-method="${esc(p.method)}" aria-label="Remove payment">✕</button>`}</div>` })),
     ].sort((a, b) => String(a.when).localeCompare(String(b.when)));
     box.innerHTML = `
       ${total || paid ? `<div class="mny-tiles"><div><small>Total</small><b>${m(total).replace(".00", "")}</b></div>
@@ -168,7 +169,7 @@
       if (iv) {
         if (iv.disabled) return;
         const label = iv.innerHTML; iv.disabled = true; iv.innerHTML = `<span class="spin" style="width:14px;height:14px;vertical-align:-2px;margin-right:8px"></span>Opening invoice…`;
-        try { await openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal: all ? all.bal : bal, paid: all ? all.paid : paid } : { latest }, (shared) => reload(shared)); }
+        try { await openInvoice(r, iv.dataset.inv === "balance" ? { latest, bal: all ? all.bal : bal, paid: r2(Math.max(0, latest.total - (all ? all.bal : bal))) } : { latest }, (shared) => reload(shared)); }
         finally { iv.disabled = false; iv.innerHTML = label; }
         return;
       }

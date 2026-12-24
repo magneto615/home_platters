@@ -513,6 +513,13 @@
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const safeUrl = (u) => /^https:\/\//i.test(u || "") || /^\/images\//.test(u || "") ? u : null;
   const platterLabel = (p) => p || "";
+  // The invoices that make up what an order owes (iv oldest first, voided ones ignored). Every Stripe invoice is its own
+  // charge; a final invoice made in the app repeats the deposit invoice's lines, so only the latest app one counts, and it
+  // replaces Stripe invoices from before it that are still open. The order_money view uses the same rule.
+  const chargedInvoices = (iv) => {
+    const live = iv.filter((i) => i.status !== "void"), app = live.filter((i) => i.source !== "stripe").pop();
+    return live.filter((i) => i === app || (i.source === "stripe" && (i.status === "paid" || !app || String(i.created_at) > String(app.created_at))));
+  };
   // adds covers: [{ id, weight }] to invoices that cover several orders (rows from invoice_orders)
   const withCovers = (invoices, links) => invoices.map((i) => {
     const c = links.filter((l) => l.invoice_id === i.id).map((l) => ({ id: l.inquiry_id, weight: Number(l.weight) }));
@@ -924,8 +931,8 @@
         for (const r of rows) {
           const { invoices, payments } = await api.money(r.id); if (!invoices.length && !payments.length) continue;
           const share = (i) => { const c = i && i.covers, x = c && c.find((y) => y.id === r.id); return x ? x.weight / c.reduce((a, y) => a + y.weight, 0) : 1; };
-          const live = invoices.filter((i) => i.status !== "void"), last = live[live.length - 1];
-          out[r.id] = { invoiced: last ? Math.round(last.total * share(last) * 100) / 100 : null, open: live.filter((i) => i.status === "sent").length,
+          const live = invoices.filter((i) => i.status !== "void"), owed = chargedInvoices(live);
+          out[r.id] = { invoiced: owed.length ? Math.round(owed.reduce((a, i) => a + i.total * share(i), 0) * 100) / 100 : null, open: live.filter((i) => i.status === "sent").length,
             paid: Math.round(payments.reduce((a, p) => a + p.amount * share(invoices.find((i) => i.id === p.invoice_id)), 0) * 100) / 100 };
         }
         return out;
@@ -2165,7 +2172,7 @@
     else showLogin();
   })();
 
-  window.HPP_ADMIN = { api, esc, toast, money, $, platterLabel, standLabel, piecesOf, piecesText, rerender: render, rows: () => rows,
+  window.HPP_ADMIN = { api, esc, toast, money, $, platterLabel, standLabel, piecesOf, piecesText, chargedInvoices, rerender: render, rows: () => rows,
     // payment labels of every order, after a change that touches more than one of them
     refreshMoney: async () => { try { const by = await api.moneyAll(); rows.forEach((r) => { r.money = by[r.id]; }); } catch {} render(); },
     saveOrder: async (id, patch) => { const ok = await save(id, patch); if (ok && route() === id) renderDetail(id); return ok; }, reloadThread: (id) => { if (route() === id) loadThread(id); } };
