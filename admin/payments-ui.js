@@ -125,7 +125,8 @@
           <small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "voided" : "open"} · made in Stripe</small>${coverLine(i)}</span>
           <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.total * part(i))}</span></div>`
         : `<div class="mny-it"><span class="mny-ic" style="background:#C9A56D">✉</span>
-        <span class="t">Invoice HPP-${i.number}${i.kind === "deposit" ? " · deposit" : i.kind === "balance" ? " · balance" : ""}<small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "cancelled" : "sent"}${i.pdf_path ? ` · <a href="#" data-pdf="${esc(i.pdf_path)}" style="color:var(--gold);font-weight:600">PDF</a>` : ""}</small>${coverLine(i)}</span>
+        <span class="t">Invoice HPP-${i.number}${i.kind === "deposit" ? " · deposit" : i.kind === "balance" ? " · balance" : ""}<small>${day(i.created_at)} · ${i.status === "paid" ? "paid" : i.status === "void" ? "cancelled" : "sent"}${i.pdf_path ? ` · <a href="#" data-pdf="${esc(i.pdf_path)}" style="color:var(--gold);font-weight:600">PDF</a>` : ""}${i.hosted_url ? ` · <a href="${esc(i.hosted_url)}" target="_blank" rel="noopener" style="color:var(--gold);font-weight:600">In Stripe ↗</a>`
+          : i.status === "sent" ? ` · <a href="#" data-mirror="${esc(i.id)}" style="color:var(--gold);font-weight:600">Add to Stripe</a>` : ""}</small>${coverLine(i)}</span>
         <span style="color:var(--muted)${i.status === "void" ? ";text-decoration:line-through" : ""}">${m(i.amount_due * part(i))}</span>
         ${i.status === "sent" ? `<button class="x" data-void="${esc(i.id)}" aria-label="Cancel invoice">✕</button>` : ""}</div>` })),
       ...data.payments.map((p) => ({ when: p.paid_at, html: `<div class="mny-it"><span class="mny-ic" style="background:${p.method === "stripe" ? "#635BFF" : "#2E7D4F"}">${p.method === "stripe" ? "💳" : "💵"}</span>
@@ -147,14 +148,22 @@
     box.onclick = async (e) => {
       const cv = e.target.closest("[data-cover]");
       if (cv) { e.preventDefault(); openCovers(r, byId[cv.dataset.cover]); return; }
+      const mi = e.target.closest("[data-mirror]");
+      if (mi) {
+        e.preventDefault(); if (mi.dataset.busy) return;
+        mi.dataset.busy = "1"; mi.textContent = "Adding…";
+        try { await A().api.pay({ action: "mirror_invoice", invoice_id: mi.dataset.mirror }); A().toast("Added to Stripe"); }
+        catch (err) { A().toast(err.message || "Couldn't add it to Stripe"); }
+        load(r, box); return;
+      }
       const v = e.target.closest("[data-void]");
       if (v) { const c = covered(byId[v.dataset.void]);
-        if (!confirm(`Cancel this invoice${c ? ` for all ${c.length} orders it covers` : ""}? Its payment link will stop working.`)) return; try { await A().api.voidInvoice(v.dataset.void); reload(c); } catch { A().toast("Couldn't cancel. Try again."); } return; }
+        if (!confirm(`Cancel this invoice${c ? ` for all ${c.length} orders it covers` : ""}? Its payment link will stop working.`)) return; try { await A().api.voidInvoice(v.dataset.void); reload(c); } catch (err) { A().toast(err.message || "Couldn't cancel. Try again."); } return; }
       const u = e.target.closest("[data-unpay]");
       if (u) {
         const card = u.dataset.method === "stripe", pay = data.payments.find((p) => p.id === u.dataset.unpay), c = covered(byId[pay && pay.invoice_id]);
         if (c && !confirm(`This ${m(pay.amount)} payment covers ${c.length} orders. Removing it takes it off all of them. Continue?`)) return;
-        if (!confirm(card ? "Remove this card payment from the records? This does NOT refund the customer (do refunds in Stripe)." : "Remove this cash payment?")) return;
+        if (!confirm(card ? "Remove this card payment from the records? This does NOT refund the customer (do refunds in Stripe)." : `Remove this cash payment?${data.invoices.some((i) => i.source !== "stripe" && i.hosted_url && i.status === "paid") ? "\n\nAn invoice already marked paid in Stripe stays paid there." : ""}`)) return;
         try { await A().api.removePayment(u.dataset.unpay); reload(c); } catch { A().toast("Couldn't remove. Try again."); } return;
       }
       const pdf = e.target.closest("[data-pdf]");
@@ -425,7 +434,7 @@
           const orders = orderWeights(), many = orders.length > 1;
           const res = await A().api.gmail({ action: "send_invoice", inquiry_id: r.id, ...(many ? { orders } : {}), items, amount_due: amt, tax: taxOn, tax_rate: taxRate,
             kind: mode === "other" ? "custom" : mode, message: $("[data-msg]").value.trim(), note: $("[data-note]").value.trim() });
-          w.remove(); toast(`Invoice HPP-${res.invoice.number} sent`);
+          w.remove(); toast(`Invoice HPP-${res.invoice.number} sent${res.stripe_error ? `, but not added to Stripe. ${res.stripe_error}` : ""}`);
           const parts = splitUp(tot, orders.map((o) => o.weight));
           orders.forEach((o, i) => { const x = o.id === r.id ? r : rowOf(o.id); if (x) { x.price = parts[i]; advance(x, "quoted"); } });
           done(many || covered(ctx.latest)); A().reloadThread && A().reloadThread(r.id);
@@ -457,6 +466,8 @@
         await A().api.addPayment({ ...(forAll ? { inquiry_id: shared.inv.inquiry_id, invoice_id: shared.inv.id } : { inquiry_id: r.id }), amount: amt, method: "cash", note: w.querySelector("[data-note]").value.trim() || null,
           paid_at: d ? new Date(d + "T12:00:00").toISOString() : new Date().toISOString() });
         w.remove(); toast(`Cash payment of ${m(amt)} saved`);
+        // cash that covers the invoice also marks its copy in Stripe as paid
+        await A().api.pay({ action: "settle_invoice", inquiry_id: r.id }).catch((err) => toast(`Cash saved, but Stripe wasn't updated. ${err.message}`));
         (forAll ? shared.inv.covers.map((c) => rowOf(c.id)).filter(Boolean) : [r]).forEach((o) => advance(o, "painting")); done(!!shared);
       } catch { toast("Couldn't save. Try again."); }
     };

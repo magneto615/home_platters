@@ -119,14 +119,14 @@ here; the real values live only in the database.
 | `send-push` | Sends notifications and sets the app badge count | Secret header |
 | `manage-users` | Team page: list, invite, remove logins | Yes |
 | `gmail` | Connects the order@ mailbox: email threads in each order, replies with attachments, the automatic "inquiry received" email, review requests, invoice emails with PDF (`email-template.ts`, `invoice-pdf.ts`), backups and the inquiries Sheet | App: yes. `/oauth`: one-time state. `/sync`: secret header |
-| `pay` | Stripe: Checkout for "Pay by card", the payment webhook, syncing Stripe invoices and attaching them to orders | Checkout and webhook: public (signed). Others: yes |
+| `pay` | Stripe: Checkout for "Pay by card", the payment webhook, copying app invoices into Stripe, syncing Stripe invoices and attaching them to orders | Checkout and webhook: public (signed). Others: yes |
 | `ship` | EasyPost: rates, labels, voiding, trackers and the delivery webhook | Webhook: public (signed). Others: yes |
 | `sketch-ai` | "Make a sketch": sends the cropped house photo to OpenAI's image edit API and returns the line drawing (PNG). Answers `{error:"no_key"}` until `OPENAI_API_KEY` is set | Yes |
 
 **Function secrets** (Dashboard → Edge Functions → Secrets; never stored in this repo):
 `PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-`STRIPE_SECRET_KEY` (restricted key: Checkout Sessions write, Webhook Endpoints write, Invoices read,
-Customers read), `EASYPOST_API_KEY`, `OPENAI_API_KEY` (for "Make a sketch"; create it at platform.openai.com → API keys and add
+`STRIPE_SECRET_KEY` (restricted key: Checkout Sessions write, Webhook Endpoints write, Invoices write,
+Customers write), `EASYPOST_API_KEY`, `OPENAI_API_KEY` (for "Make a sketch"; create it at platform.openai.com → API keys and add
 billing credit). Optional: `OPENAI_IMAGE_MODEL` (default `gpt-image-2`; e.g. `gpt-image-2.5-flare` or `gpt-image-1-mini`
 to try a newer or cheaper model) and `OPENAI_IMAGE_QUALITY` (default `medium`; `low` is cheaper, `high` about 4× the cost). The Stripe and EasyPost webhooks create themselves and keep their
 signing secrets in `stripe_config` / `easypost_config`. Switching `EASYPOST_API_KEY` from the test key (`EZTK…`) to the live key
@@ -157,6 +157,12 @@ myaccount.google.com → Security → Third-party apps (signed in as order@).
 
 **Card payments (Stripe)** — Edit Website → General → **Card payments**: connection status, sales-tax
 rate and label, sync Stripe invoices, attach unmatched invoices to orders.
+
+**App invoices in Stripe** — an invoice sent from the app is also created in Stripe with the same number (HPP-1035…), linked by
+`metadata.hpp_invoice_id`. The customer only gets the app's email: the Stripe copy has automatic collection off, so Stripe doesn't
+send it. "Pay by card" opens the copy's Stripe page. A deposit or final invoice is one line in Stripe for the amount due, with the
+order's lines in the memo. Paying, cancelling or covering it with cash updates both. If Stripe can't be reached the invoice is
+still sent, and its row in Payments shows **Add to Stripe**.
 
 **One invoice for several orders** — in an order's Payments tab, tap **Covers another order too?** under an invoice
 (app or Stripe) and tick the orders it pays for. The total is split by website prices, and the amounts can be changed.

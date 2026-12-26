@@ -783,6 +783,10 @@ Deno.serve(async (req) => {
             note: body.note ? String(body.note) : "", message, payUrl, subject }),
           attachments: pdfB64 ? [{ filename: `Invoice HPP-${inv.number}.pdf`, mimeType: "application/pdf", data: pdfB64 }] : [],
         });
+        // a copy in Stripe, so it's listed there too (Stripe doesn't email it). The invoice is already sent: a problem here
+        // doesn't undo it, "Pay by card" still works, and the app offers "Add to Stripe" to try again
+        const copy = await fetch(`${SB_URL}/functions/v1/pay`, { method: "POST", headers: { "Content-Type": "application/json", "x-push-secret": INTERNAL_SECRET },
+          body: JSON.stringify({ action: "mirror_invoice", invoice_id: inv.id }) }).then((r) => r.json()).catch((e) => ({ error: (e as Error).message }));
         const full = await gmail(token, `messages/${sent.id}?format=full`);
         await admin.from("inquiries").update({ last_email_at: new Date().toISOString(), ...(shared ? {} : { price: total }) }).eq("id", inq.id);
         if (shared) { // each order's price is its part of the total (the last one takes the rounding)
@@ -792,7 +796,8 @@ Deno.serve(async (req) => {
             await admin.from("inquiries").update({ price: part }).eq("id", o.id);
           }
         }
-        return json({ ok: true, message: parseMessage(full, auth.email), invoice: { id: inv.id, number: inv.number, pdf_path: pdfPath } });
+        return json({ ok: true, message: parseMessage(full, auth.email), invoice: { id: inv.id, number: inv.number, pdf_path: pdfPath },
+          stripe_error: copy?.ok ? null : String(copy?.error || "Stripe didn't answer.") });
       }
 
       case "review_request": {

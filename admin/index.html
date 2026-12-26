@@ -727,7 +727,7 @@
       },
       async addPayment(row) { const { data, error } = await sb.from("payments").insert(row).select().single(); if (error) throw error; return data; },
       async removePayment(id) { const { error } = await sb.from("payments").delete().eq("id", id); if (error) throw error; },
-      async voidInvoice(id) { const { error } = await sb.from("invoices").update({ status: "void" }).eq("id", id); if (error) throw error; },
+      async voidInvoice(id) { await api.pay({ action: "void_invoice", invoice_id: id }); },   // cancels its copy in Stripe too
       async ship(body) {
         const { data, error } = await sb.functions.invoke("ship", { body });
         if (error) { let msg = "Couldn't reach the shipping service. Try again."; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
@@ -972,7 +972,12 @@
         return { ok: true };
       },
       async unmatchedInvoices() { return [{ id: "su1", source: "stripe", stripe_number: "HPP-0008", customer_name: "Megan K.", customer_email: "megan@example.com", total: 175.89, status: "sent", created_at: new Date().toISOString() }]; },
-      async pay(body) { return body.action === "status" ? { key: true, webhook: true, account: "Home Painted Platters" } : { ok: true }; },
+      async pay(body) {
+        if (body.action === "status") return { key: true, webhook: true, account: "Home Painted Platters" };
+        const i = demoMoney.invoices.find((x) => x.id === body.invoice_id);
+        if (body.action === "mirror_invoice" && i) i.hosted_url = "https://invoice.stripe.com/i/demo";
+        return { ok: true };
+      },
       async prices() { return { products: [{ name: "Large Platter", price: 150, options: ['15" x 11" Oval', '15" x 11" Rectangle'] }, { name: '11" Plate', price: 130, options: [] }], addons: [{ name: "Large Platter Stand", price: 20 }, { name: "Small Plate Stand", price: 15 }] }; },
       async gmail(body) {
         await new Promise((r) => setTimeout(r, 400));
@@ -982,10 +987,10 @@
         if (body.action === "send_invoice") {
           const total = body.items.reduce((a, i) => a + Number(i.amount), 0), number = 1000 + demoMoney.invoices.length + 1;
           const tx = body.tax ? Math.round(total * body.tax_rate) / 100 : 0;
-          demoMoney.invoices.push({ id: "i" + Date.now(), number, inquiry_id: body.inquiry_id, items: body.items, covers: (body.orders || []).length > 1 ? body.orders : undefined, total: total + tx, tax_rate: body.tax ? body.tax_rate : null, amount_due: body.amount_due, kind: body.kind, status: "sent", pdf_path: "demo.pdf", created_at: new Date().toISOString() });
+          demoMoney.invoices.push({ id: "i" + Date.now(), number, inquiry_id: body.inquiry_id, items: body.items, covers: (body.orders || []).length > 1 ? body.orders : undefined, total: total + tx, tax_rate: body.tax ? body.tax_rate : null, amount_due: body.amount_due, kind: body.kind, status: "sent", pdf_path: "demo.pdf", hosted_url: window.__demoStripeFails ? null : "https://invoice.stripe.com/i/demo", created_at: new Date().toISOString() });
           const m = { id: "m" + Date.now(), date: new Date().toISOString(), from: { name: "Home Painted Platters", email: "order@homepaintedplatters.com" }, subject: `Invoice HPP-${number}`, text: `Invoice HPP-${number}: $${Number(body.amount_due).toFixed(2)} due`, attachments: [], outgoing: true };
           (demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || []).push(m);
-          return { ok: true, message: m, invoice: { number } };
+          return { ok: true, message: m, invoice: { number }, stripe_error: window.__demoStripeFails ? "The Stripe key needs “Invoices: Write” and “Customers: Write” permission." : null };
         }
         if (body.action === "thread") {
           demoMail[body.inquiry_id] = demoMail[body.inquiry_id] || [
@@ -1729,6 +1734,8 @@
   async function deleteOrder(r) {
     const paths = (Array.isArray(r.photos) ? r.photos : []).filter((p) => typeof p === "string" && p.startsWith("storage:")).map((p) => p.slice(8));
     if (paths.length) await api.deletePhotos(paths).catch(() => {});
+    // cancel its unpaid invoices in Stripe first, or they'd stay open there
+    await api.pay({ action: "void_order_invoices", inquiry_id: r.id }).catch(() => setTimeout(() => toast("Order deleted, but its Stripe invoice couldn't be cancelled. Void it in Stripe."), 2500));
     await api.remove(r.id);
     if (isTestOrder(r)) {
       try { const res = await api.gmail({ action: "trash_test_emails", email: TEST_EMAIL }); setTimeout(() => toast(`Test order: ${res.trashed} email${res.trashed === 1 ? "" : "s"} moved to Gmail Trash`), 1200); }

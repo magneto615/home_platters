@@ -6,8 +6,14 @@
 //                                         invoice paid, sends a phone notification
 //   POST { action: "setup" }              signed-in app user — creates the Stripe webhook and saves its secret
 //   POST { action: "status" }             signed-in app user — is Stripe connected?
+//   POST { action: "mirror_invoice", invoice_id }   copies an invoice made in the app into Stripe (same number, not
+//                                         emailed by Stripe); called by the gmail function after it sends an invoice
+//   POST { action: "void_invoice", invoice_id }     cancels an app invoice, and its copy in Stripe
+//   POST { action: "void_order_invoices", inquiry_id }   the same for an order about to be deleted (Stripe side only)
+//   POST { action: "settle_invoice", inquiry_id }   after cash is recorded: marks the Stripe copy paid if it's covered
 //
-// Secrets: STRIPE_SECRET_KEY (restricted key: Checkout Sessions write, Webhook Endpoints write, Account read),
+// Secrets: STRIPE_SECRET_KEY (restricted key: Checkout Sessions write, Webhook Endpoints write, Invoices write,
+//          Customers write, Account read),
 //          PUSH_SECRET (already set, for notifications). Deploy with JWT verification OFF (Stripe and the
 //          public pay page call it); app actions check the user's token themselves.
 
@@ -30,7 +36,7 @@ const cors = (req: Request) => {
   };
 };
 
-async function stripe(path: string, params?: Record<string, string>, method = params ? "POST" : "GET") {
+async function stripe(path: string, params?: Record<string, string>, method = params ? "POST" : "GET"): Promise<Record<string, any>> {
   const res = await fetch(`https://api.stripe.com/v1/${path}`, {
     method,
     headers: { Authorization: `Bearer ${STRIPE_KEY}`, "Content-Type": "application/x-www-form-urlencoded" },
@@ -85,11 +91,104 @@ function cashPlan(total: number, invoiceCreated: string, mine: Dict[], loose: Di
   return { link: since.map((p) => p.id), add: near(part, need) ? 0 : Math.round((need - part) * 100) / 100 };
 }
 
+// ---------- invoices made in the app → a copy in Stripe ----------
+// The app's email and PDF stay the customer's invoice. The copy is finalized with automatic collection off, which
+// means Stripe doesn't email it. "Pay by card" then opens the copy's payment page, so the payment lands on it.
+const cents = (n: unknown) => Math.round(Number(n) * 100);
+const stripeProblem = (e: unknown) => {
+  const msg = (e as Error).message || "";
+  return /permission|restricted|rak_/i.test(msg) ? "The Stripe key needs “Invoices: Write” and “Customers: Write” permission." : `Stripe said: ${msg}`;
+};
+
+// What the copy bills: the app invoice's own lines when it asks for the whole total, else one line for the part due now
+function mirrorLines(inv: Dict): { label: string; amount: number }[] {
+  const due = cents(inv.amount_due);
+  const lines = (inv.items ?? []).map((i: Dict) => ({ label: String(i.label || "Item"), amount: cents(i.amount) }));
+  if (cents(inv.tax_amount ?? 0)) lines.push({ label: `Sales tax${inv.tax_rate ? ` (${Number(inv.tax_rate)}%)` : ""}`, amount: cents(inv.tax_amount) });
+  if (due === cents(inv.total) && lines.reduce((a: number, l: Dict) => a + l.amount, 0) === due) return lines;
+  const what = inv.kind === "deposit" ? "Deposit" : inv.kind === "balance" ? "Remaining balance" : "Payment";
+  return [{ label: `${what} (order total ${money(inv.total)})`, amount: due }];
+}
+
+async function mirrorInvoice(id: string) {
+  const { data: inv } = await admin.from("invoices").select("*").eq("id", id).maybeSingle();
+  if (!inv || inv.source !== "app") throw new Error("Invoice not found.");
+  if (inv.hosted_url) return { hosted_url: inv.hosted_url };
+  if (inv.status !== "sent") throw new Error("Only an unpaid invoice can be added to Stripe.");
+  const save = (si: Dict) => admin.from("invoices").update({ stripe_invoice_id: si.id, stripe_number: si.number ?? null, hosted_url: si.hosted_invoice_url ?? null }).eq("id", id);
+  if (inv.stripe_invoice_id) { // an earlier try stopped halfway: keep it if it was finished, else start again
+    const old = await stripe(`invoices/${inv.stripe_invoice_id}`).catch((e) => { if (e.status === 404) return null; throw e; });
+    if (old && !old.deleted && old.status !== "draft") { await save(old); return { hosted_url: old.hosted_invoice_url }; }
+    if (old?.status === "draft") await stripe(`invoices/${old.id}`, undefined, "DELETE");
+  }
+  const { data: q } = await admin.from("inquiries").select("name,email").eq("id", inv.inquiry_id).maybeSingle();
+  if (!q?.email) throw new Error("This order has no email address.");
+  const found = await stripe(`customers?${new URLSearchParams({ limit: "1", email: q.email })}`);
+  const customer = found.data?.[0] ?? await stripe("customers", { email: q.email, ...(q.name ? { name: q.name } : {}) });
+  const si = await stripe("invoices", {
+    customer: customer.id, currency: "usd", number: `HPP-${inv.number}`,
+    collection_method: "send_invoice", days_until_due: "30", auto_advance: "false", pending_invoice_items_behavior: "exclude",
+    description: (inv.items ?? []).map((i: Dict) => `${i.label}: ${Number(i.amount) < 0 ? "-" : ""}${money(Math.abs(Number(i.amount)))}`).join("\n").slice(0, 480),
+    "metadata[hpp_invoice_id]": inv.id,
+  });
+  await admin.from("invoices").update({ stripe_invoice_id: si.id }).eq("id", id);
+  // Stripe lists the newest line first, so add them last to first
+  for (const l of mirrorLines(inv).reverse()) {
+    await stripe("invoiceitems", { customer: customer.id, invoice: si.id, currency: "usd", amount: String(l.amount), description: l.label });
+  }
+  const done = await stripe(`invoices/${si.id}/finalize`, { auto_advance: "false" });
+  await save(done);
+  return { hosted_url: done.hosted_invoice_url };
+}
+
+// Voids the Stripe copy. Throws if it can't be cancelled (already paid, say).
+async function voidMirror(stripeId: string) {
+  const si = await stripe(`invoices/${stripeId}`).catch((e) => { if (e.status === 404) return null; throw e; });
+  if (!si || si.deleted || si.status === "void") return;
+  if (si.status === "paid") throw new Error("This invoice is already paid in Stripe.");
+  if (si.status === "draft") await stripe(`invoices/${stripeId}`, undefined, "DELETE");
+  else await stripe(`invoices/${stripeId}/void`, {});
+}
+
+// Marks the Stripe copy "paid outside Stripe". The app's invoice is set to paid first: that's how the
+// webhook knows the money is already recorded here.
+async function markMirrorPaid(inv: Dict) {
+  await admin.from("invoices").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", inv.id);
+  try { await stripe(`invoices/${inv.stripe_invoice_id}/pay`, { paid_out_of_band: "true" }); }
+  catch (e) { await admin.from("invoices").update({ status: inv.status, paid_at: inv.paid_at ?? null }).eq("id", inv.id); throw e; }
+}
+
+// Cash was recorded on an order: if the cash recorded since its latest app invoice covers that invoice, it's settled
+async function settleInvoice(inquiryId: string) {
+  const { data: links } = await admin.from("invoice_orders").select("invoice_id").eq("inquiry_id", inquiryId);
+  const shared = (links ?? []).map((l: Dict) => l.invoice_id);
+  const { data: own } = await admin.from("invoices").select("*").eq("inquiry_id", inquiryId).eq("source", "app").neq("status", "void");
+  const { data: more } = shared.length ? await admin.from("invoices").select("*").in("id", shared).eq("source", "app").neq("status", "void") : { data: [] };
+  const inv = [...(own ?? []), ...(more ?? [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).pop();
+  if (!inv?.stripe_invoice_id || !inv.hosted_url || inv.status !== "sent") return { settled: false };
+  const { data: covers } = await admin.from("invoice_orders").select("inquiry_id").eq("invoice_id", inv.id);
+  const orders = covers?.length ? covers.map((c: Dict) => c.inquiry_id) : [inv.inquiry_id];
+  const { data: mine } = await admin.from("payments").select("id,amount").eq("invoice_id", inv.id);
+  const { data: loose } = await admin.from("payments").select("id,amount").in("inquiry_id", orders)
+    .is("invoice_id", null).neq("method", "stripe").gt("created_at", inv.created_at);
+  const got = [...(mine ?? []), ...(loose ?? [])].reduce((a, p) => a + cents(p.amount), 0);
+  if (got < cents(inv.amount_due)) return { settled: false };
+  await markMirrorPaid(inv);
+  return { settled: true };
+}
+
 // returns "skipped" (drafts), "matched" or "unmatched"; notify=true sends a phone notification for new payments
 async function upsertStripeInvoice(si: Dict, notify = false) {
   if (!si?.id || si.status === "draft") return "skipped";
   const created = new Date((si.created ?? Date.now() / 1000) * 1000).toISOString();
-  const { data: existing } = await admin.from("invoices").select("id,inquiry_id").eq("stripe_invoice_id", si.id).maybeSingle();
+  let { data: existing } = await admin.from("invoices").select("id,inquiry_id,source,status,number").eq("stripe_invoice_id", si.id).maybeSingle();
+  // the copy of an invoice made in the app: Stripe may tell us about it before its id is saved
+  const copyOf = si.metadata?.hpp_invoice_id;
+  if (!existing && copyOf) {
+    ({ data: existing } = await admin.from("invoices").select("id,inquiry_id,source,status,number").eq("id", copyOf).maybeSingle());
+    if (!existing && si.status !== "paid") return "skipped";   // its order was deleted in the app
+  }
+  const app = existing?.source === "app" ? existing : null;
   const inquiryId = existing?.inquiry_id ?? await matchOrder(si.customer_email, created);
   const status = si.status === "paid" ? "paid" : si.status === "void" || si.status === "uncollectible" ? "void" : "sent";
   const paidAt = si.status_transitions?.paid_at ? new Date(si.status_transitions.paid_at * 1000).toISOString() : null;
@@ -107,7 +206,13 @@ async function upsertStripeInvoice(si: Dict, notify = false) {
     subtotal: exTax / 100, tax_amount: taxCents / 100, tax_rate: exTax > 0 && taxCents > 0 ? Math.round((taxCents / exTax) * 100000) / 1000 : null,
   };
   let invId = existing?.id;
-  if (existing) await admin.from("invoices").update(row).eq("id", existing.id);
+  if (app) {
+    // the app's invoice keeps its own lines, total and kind; it only follows the copy to paid or void
+    const already = app.status === "paid";
+    await admin.from("invoices").update({ stripe_invoice_id: si.id, stripe_number: row.stripe_number, hosted_url: row.hosted_url,
+      ...(status !== "sent" && !already ? { status, paid_at: paidAt } : {}) }).eq("id", app.id);
+    if (status === "paid" && si.paid_out_of_band && already) return "matched";   // cash or card the app already has
+  } else if (existing) await admin.from("invoices").update(row).eq("id", existing.id);
   else { const { data } = await admin.from("invoices").insert({ ...row, created_at: created }).select("id").single(); invId = data?.id; }
   // Marked "Paid outside of Stripe" (cash, check…): not a card payment. Link the order's own cash payment
   // with no invoice to this invoice if there is one, else record it as cash. Never a card payment, so no card fee.
@@ -132,13 +237,13 @@ async function upsertStripeInvoice(si: Dict, notify = false) {
     const amount = si.amount_paid / 100;
     const { error } = await admin.from("payments").insert({
       inquiry_id: inquiryId, invoice_id: invId, amount, method: "stripe", stripe_invoice_id: si.id,
-      note: `Stripe invoice ${si.number ?? ""}`.trim(), paid_at: paidAt ?? new Date().toISOString(),
+      note: app ? `Invoice HPP-${app.number}` : `Stripe invoice ${si.number ?? ""}`.trim(), paid_at: paidAt ?? new Date().toISOString(),
     });
     if (!error && notify && PUSH_SECRET) {
       await fetch(`${SB_URL}/functions/v1/send-push`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-push-secret": PUSH_SECRET },
         body: JSON.stringify({ custom: true, title: `Payment received: ${money(amount)}`,
-          text: `${si.customer_name || si.customer_email || "A customer"} paid Stripe invoice ${si.number ?? ""}`,
+          text: `${si.customer_name || si.customer_email || "A customer"} paid ${app ? `invoice HPP-${app.number} by card` : `Stripe invoice ${si.number ?? ""}`}`,
           url: inquiryId ? `/admin/#/o/${inquiryId}` : "/admin/", tag: `inv-${si.id}` }),
       }).catch(() => {});
     }
@@ -188,7 +293,7 @@ Deno.serve(async (req) => {
       const s = event.data.object;
       const invoiceId = s.metadata?.invoice_id;
       if (s.payment_status === "paid" && invoiceId) {
-        const { data: inv } = await admin.from("invoices").select("id,inquiry_id,number").eq("id", invoiceId).maybeSingle();
+        const { data: inv } = await admin.from("invoices").select("id,inquiry_id,number,status,paid_at,stripe_invoice_id,hosted_url").eq("id", invoiceId).maybeSingle();
         if (inv) {
           const amount = (s.amount_total ?? 0) / 100;
           const { error } = await admin.from("payments").insert({
@@ -197,6 +302,8 @@ Deno.serve(async (req) => {
           });
           if (!error) { // first time we hear about this payment
             await admin.from("invoices").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", inv.id);
+            // paid on a payment page opened before the invoice was copied to Stripe: close the copy too
+            if (inv.hosted_url) await markMirrorPaid({ ...inv, status: "paid", paid_at: new Date().toISOString() }).catch((e) => console.error("close copy", e));
             const { data: q } = await admin.from("inquiries").select("name").eq("id", inv.inquiry_id).maybeSingle();
             if (PUSH_SECRET) {
               await fetch(`${SB_URL}/functions/v1/send-push`, {
@@ -219,9 +326,18 @@ Deno.serve(async (req) => {
     if (!STRIPE_KEY) return json({ error: "Card payments aren't set up yet. Please reply to the invoice email." }, 503);
     const token = String(body.token ?? "");
     if (!/^[a-f0-9]{20,64}$/.test(token)) return json({ error: "This payment link isn't valid." }, 400);
-    const { data: inv } = await admin.from("invoices").select("id,number,amount_due,status,inquiry_id").eq("token", token).maybeSingle();
+    const { data: inv } = await admin.from("invoices").select("id,number,amount_due,status,inquiry_id,stripe_invoice_id,hosted_url").eq("token", token).maybeSingle();
     if (!inv || inv.status === "void") return json({ error: "This invoice is no longer available. Please reply to the email for a new one." }, 404);
     if (inv.status === "paid") return json({ paid: true, number: inv.number });
+    if (inv.stripe_invoice_id && inv.hosted_url) {
+      // ask for the link each time: Stripe's payment page links expire
+      try {
+        const si = await stripe(`invoices/${inv.stripe_invoice_id}`);
+        if (si.status === "paid") return json({ paid: true, number: inv.number });
+        if (si.status === "open") return json({ url: si.hosted_invoice_url });
+        return json({ error: "This invoice is no longer available. Please reply to the email for a new one." }, 404);
+      } catch (e) { console.error(e); return json({ url: inv.hosted_url }); }
+    }
     const { data: q } = await admin.from("inquiries").select("email").eq("id", inv.inquiry_id).maybeSingle();
     const params: Record<string, string> = {
       mode: "payment",
@@ -255,6 +371,38 @@ Deno.serve(async (req) => {
       const msg = (e as Error).message || "";
       return json({ error: /permission|restricted|rak_/i.test(msg) ? "The Stripe key needs “Invoices: Read” permission." : `Stripe said: ${msg}` }, 400);
     }
+  }
+
+  if (body.action === "mirror_invoice") {
+    if (!STRIPE_KEY) return json({ error: "Stripe isn't connected." }, 400);
+    try { return json({ ok: true, ...(await mirrorInvoice(String(body.invoice_id ?? ""))) }); }
+    catch (e) { console.error("mirror", e); return json({ error: stripeProblem(e) }, 400); }
+  }
+
+  if (body.action === "void_invoice") {
+    const { data: inv } = await admin.from("invoices").select("id,source,stripe_invoice_id").eq("id", body.invoice_id).maybeSingle();
+    if (!inv || inv.source !== "app") return json({ error: "Invoice not found." }, 404);
+    try { if (inv.stripe_invoice_id) await voidMirror(inv.stripe_invoice_id); }
+    catch (e) { console.error("void", e); return json({ error: stripeProblem(e) }, 400); }
+    const { error } = await admin.from("invoices").update({ status: "void" }).eq("id", inv.id);
+    return error ? json({ error: "Couldn't cancel. Try again." }, 500) : json({ ok: true });
+  }
+
+  if (body.action === "void_order_invoices") {
+    // invoices that also cover other orders move to one of those when this order is deleted, so they stay
+    const { data: list } = await admin.from("invoices").select("id,stripe_invoice_id").eq("inquiry_id", body.inquiry_id).eq("source", "app").eq("status", "sent").not("stripe_invoice_id", "is", null);
+    try {
+      for (const inv of list ?? []) {
+        const { data: c } = await admin.from("invoice_orders").select("inquiry_id").eq("invoice_id", inv.id).neq("inquiry_id", body.inquiry_id);
+        if (!c?.length) await voidMirror(inv.stripe_invoice_id);
+      }
+      return json({ ok: true });
+    } catch (e) { console.error("void order", e); return json({ error: stripeProblem(e) }, 400); }
+  }
+
+  if (body.action === "settle_invoice") {
+    try { return json({ ok: true, ...(await settleInvoice(String(body.inquiry_id ?? ""))) }); }
+    catch (e) { console.error("settle", e); return json({ error: stripeProblem(e) }, 400); }
   }
 
   if (body.action === "attach_invoice") {
